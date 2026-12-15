@@ -4,7 +4,7 @@ Date recorded 2026-12-14. Updated by the integration and release QA pass.
 
 ## Status
 
-The first mission is built, exported and passes the scripted pilot in the exported native app on the target Mac. `build/Vesperwake.app` is current with the source (no source file is newer than the binary). A human has not yet played it by hand.
+The first mission is built, exported and passes the scripted pilot in the exported native app on the target Mac. `build/Vesperwake.app` is current with the source (no source file is newer than the binary). The owner has since played it by hand (see Hands-on findings). Planned work is in `ROADMAP.md`.
 
 - App: `/Users/wesleyallen/Developer/space_invaders_3d/build/Vesperwake.app` (arm64, ad-hoc signed, `codesign --verify --deep --strict` passes, bundle id `com.wesleyallen.vesperwake`).
 - Release screenshots, unedited captures from the exported app in a Metal window: `build/screenshots/01-title.png` (title fully faded in), `02-chase.png`, `03-cockpit.png`, `04-boss.png` (boss at 124 m, chase), `05-boss-core-open.png` (gold core-open cue).
@@ -40,9 +40,13 @@ Held at 60 fps with no drops. With `--no-vsync` the same samples run at 3.05 ms 
 - Exit leaks (`ObjectDB instances were leaked`, `resources still in use`) from audio playbacks held at quit. `main.gd` now handles quit through `quit_game()` (stop audio, free players, wait four frames) and the smoke test uses it. The exported app now exits clean.
 - Benchmark: `static_MiB` always printed 0 in a release build, so it was removed. The dense sample now waits for real combat and reports peak bolts and enemies. `--no-vsync` was added.
 
+## Hands-on findings
+
+The owner played the build with an Xbox controller. They liked the movement. Some menu controls felt off, but the exact symptom is unknown and nothing has been changed for it. The Xbox menu review in `ROADMAP.md` must reproduce it first. The mission is still not verified end to end by hand for defeat, retry, victory and replay.
+
 ## Remaining limitations
 
-- No human playthrough, no controller test, no resolutions other than 1440x900, no Retina-native 2880x1800 render test. Quality settings were not tuned because headroom is large at the default size.
+- No full human playthrough, only an informal controller session, no resolutions other than 1440x900, no Retina-native 2880x1800 render test. Quality settings were not tuned because headroom is large at the default size.
 - The boss reads fairly small from the chase camera because it faces the player head-on at 110 m or more. A scale or distance pass would make it feel larger.
 - Cockpit view: the dash covers the lower HUD hints, which stay readable but dim.
 - Headless runs (`scripts/godot --headless -- --smoke-test`) still print `ObjectDB instances were leaked` and `resources still in use` at exit with the dummy audio driver. The windowed and exported app do not.
@@ -52,7 +56,7 @@ Held at 60 fps with no drops. With `--no-vsync` the same samples run at 3.05 ms 
 
 ## Repository state
 
-All planned files are present, including `art/models.gd` and `art/ships/`. `tools/agent-watch/` and `Agent Watch.app` are unrelated and untouched. `.tools/` holds the Godot 4.8 editor and export templates and is not part of the game.
+All planned files are present, including `art/models.gd` and `art/ships/`. `tools/agent-watch/` and `Agent Watch.app` are unrelated and are kept out of Git. `.tools/` holds the Godot 4.8 editor and export templates and is not part of the game.
 
 ## Commands
 
@@ -71,4 +75,5 @@ open -n build/Vesperwake.app                               # normal launch
 1. Play the exported app by hand: defeat, retry, victory, replay, both cameras, with mouse and with a controller. Judge control feel and pacing.
 2. Decide whether the boss needs to read larger and whether to nudge the cockpit HUD.
 3. Test at the full Retina resolution and over a long session for thermals, then pick quality settings.
-4. Do not call the milestone complete until step 1 is done.
+4. Run the Xbox menu review from `ROADMAP.md` before starting v0.2.
+5. Do not call the milestone complete until step 1 is done.

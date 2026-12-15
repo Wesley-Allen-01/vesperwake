@@ -143,4 +143,4 @@ Not yet complete.
 - Hand-checked mission pacing and balance with a human pilot
 - Controller and non-default resolution testing
 
-Concept art lives in `docs/concept/first-light.png`. Project guidance for contributors is in `AGENTS.md`.
+See `ROADMAP.md` for what has shipped and what comes next. Concept art lives in `docs/concept/first-light.png`. Project guidance for contributors is in `AGENTS.md`.
