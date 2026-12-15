@@ -1,0 +1,74 @@
+# Vesperwake handoff
+
+Date recorded 2026-12-14. Updated by the integration and release QA pass.
+
+## Status
+
+The first mission is built, exported and passes the scripted pilot in the exported native app on the target Mac. `build/Vesperwake.app` is current with the source (no source file is newer than the binary). A human has not yet played it by hand.
+
+- App: `/Users/wesleyallen/Developer/space_invaders_3d/build/Vesperwake.app` (arm64, ad-hoc signed, `codesign --verify --deep --strict` passes, bundle id `com.wesleyallen.vesperwake`).
+- Release screenshots, unedited captures from the exported app in a Metal window: `build/screenshots/01-title.png` (title fully faded in), `02-chase.png`, `03-cockpit.png`, `04-boss.png` (boss at 124 m, chase), `05-boss-core-open.png` (gold core-open cue).
+
+## Verified on the exported app
+
+Run on an Apple M2 (10-core GPU), Metal 4.0, Forward+, window 1440x900 px, 3D scale 1.0, vsync on, shake, blur and flashes on.
+
+- `scripts/export-mac.sh` finished and signed the app. The only export warning is that `tests/audio/fixture` holds a second `project.godot` and is ignored.
+- Command: `build/Vesperwake.app/Contents/MacOS/Vesperwake -- --smoke-test --benchmark --capture-dir=/private/tmp/vesperwake-captures-b` in a real window. Result `SMOKE PASS`, exit code 0, 15 captures. The log has no warning, error, shader message, `No component at` line or leak message. The app quits on its own.
+- Covered by the pilot: title, settings, bindings panel, launch, flight response, drift, power, evade, pause, chase and cockpit cameras, survey beacons, off-course guidance, gate, three waves, target lock, evolution, armor deflection, three exposed plates, boss death, victory, replay reset, defeat, retry, return to title. Mission length 153 s for the expert pilot (survey 39 s, swarm 23 s, boss 91 s).
+- Captures checked by eye: title, settings, controls, launch, chase, cockpit, beacon, gate, combat and evolution, boss (far and close), core open, boss cockpit, victory, defeat. Ships, cockpit, planet, carrier and HUD all render and read well.
+- Launched separately with no flags through `open -n build/Vesperwake.app`: the process stayed up, the window was on screen (720x482 pt, 1440x900 px), CPU ~37%, RSS ~670 MiB at the title. A `SIGTERM` closed it. I could not take a screenshot or send input to that run (macOS denies screen capture and automation to this tool), so the visible, usable title for a flag-free launch rests on the identical title capture from the diagnostic run plus the window check.
+
+### Frame times and memory
+
+1440x900 px window, vsync on (display limit 16.67 ms), 180 frames per sample, from the final run:
+
+| Sample | mean | p95 | p99 | worst | draws | triangles |
+| --- | --- | --- | --- | --- | --- | --- |
+| Quiet flight | 16.67 ms | 17.21 | 17.61 | 17.70 | 158 | 262k |
+| Dense combat (3 enemies, up to 12 bolts) | 16.67 ms | 17.23 | 17.61 | 17.63 | 160 | 301k |
+| Boss | 16.66 ms | 17.09 | 17.26 | 17.40 | 362 | 293k |
+
+Held at 60 fps with no drops. With `--no-vsync` the same samples run at 3.05 ms (quiet), 2.90 ms (dense) and 3.10 ms (boss) mean, p99 at most 3.43 ms, so roughly 5x headroom at this size. Video memory 453 MiB. Process RSS peaked near 690 MiB across the whole run (`ps -o rss`, sampled every 2 s). No higher resolution, no 3D scale change and no sustained-play thermal test was done.
+
+### Bugs fixed in this pass
+
+- Solid orange block over the screen for several seconds after the first kill. The gate beacon's core sphere swelled to 10 m radius around the player and stayed visible through combat. The core is now hidden once the survey finishes and the whole beacon hides when combat starts (`main.gd`, `navigate`, `pulse_beacon`).
+- Smoke captures fired before fading panels finished, so the title was missing or half drawn. `gameplay/smoke.gd` now waits real seconds per capture (`SETTLE`), and also takes a `boss-close` capture.
+- Announcements sat on top of the chase-camera ship. They now sit lower and narrower (`ui/hud.gd`, `_draw_message`).
+- Vitals bars were hard to read over the cockpit dash. They now have a backing plate.
+- Exit leaks (`ObjectDB instances were leaked`, `resources still in use`) from audio playbacks held at quit. `main.gd` now handles quit through `quit_game()` (stop audio, free players, wait four frames) and the smoke test uses it. The exported app now exits clean.
+- Benchmark: `static_MiB` always printed 0 in a release build, so it was removed. The dense sample now waits for real combat and reports peak bolts and enemies. `--no-vsync` was added.
+
+## Remaining limitations
+
+- No human playthrough, no controller test, no resolutions other than 1440x900, no Retina-native 2880x1800 render test. Quality settings were not tuned because headroom is large at the default size.
+- The boss reads fairly small from the chase camera because it faces the player head-on at 110 m or more. A scale or distance pass would make it feel larger.
+- Cockpit view: the dash covers the lower HUD hints, which stay readable but dim.
+- Headless runs (`scripts/godot --headless -- --smoke-test`) still print `ObjectDB instances were leaked` and `resources still in use` at exit with the dummy audio driver. The windowed and exported app do not.
+- The app is ad-hoc signed and not notarised. A copy downloaded from elsewhere needs right-click, Open. A local build opens with a double click.
+- The flag-free launch could not be screenshotted from this tool (see above).
+- Flashes toggle was checked in settings only, and shake and blur were not compared on and off.
+
+## Repository state
+
+All planned files are present, including `art/models.gd` and `art/ships/`. `tools/agent-watch/` and `Agent Watch.app` are unrelated and untouched. `.tools/` holds the Godot 4.8 editor and export templates and is not part of the game.
+
+## Commands
+
+```sh
+scripts/godot --headless --editor --import                 # import after new files
+scripts/godot --headless -- --smoke-test                   # expect SMOKE PASS (leak lines at exit are expected headless)
+scripts/export-mac.sh                                      # build/Vesperwake.app
+codesign --verify --deep --strict build/Vesperwake.app
+build/Vesperwake.app/Contents/MacOS/Vesperwake -- --smoke-test --benchmark --capture-dir=/private/tmp/vesperwake-captures
+build/Vesperwake.app/Contents/MacOS/Vesperwake -- --smoke-test --benchmark --no-vsync --capture-dir=/private/tmp/vesperwake-captures
+open -n build/Vesperwake.app                               # normal launch
+```
+
+## Next owner
+
+1. Play the exported app by hand: defeat, retry, victory, replay, both cameras, with mouse and with a controller. Judge control feel and pacing.
+2. Decide whether the boss needs to read larger and whether to nudge the cockpit HUD.
+3. Test at the full Retina resolution and over a long session for thermals, then pick quality settings.
+4. Do not call the milestone complete until step 1 is done.

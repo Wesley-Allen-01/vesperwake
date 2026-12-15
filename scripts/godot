@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+godot_bin="$project_dir/.tools/Godot.app/Contents/MacOS/Godot"
+
+if [ ! -x "$godot_bin" ]; then
+    printf '%s\n' 'Install the Godot 4.8 Apple Silicon editor as .tools/Godot.app.' >&2
+    printf '%s\n' 'https://godotengine.org/download/archive/4.8-stable/' >&2
+    exit 1
+fi
+
+cd "$project_dir"
+exec "$godot_bin" "$@"
