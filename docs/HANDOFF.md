@@ -44,6 +44,28 @@ Held at 60 fps with no drops. With `--no-vsync` the same samples run at 3.05 ms 
 
 The owner played the build with an Xbox controller. They liked the movement. Some menu controls felt off, but the exact symptom is unknown and nothing has been changed for it. The Xbox menu review in `ROADMAP.md` must reproduce it first. The mission is still not verified end to end by hand for defeat, retry, victory and replay.
 
+### Xbox menu report (2026-12-15, issue #1)
+
+The owner tested the existing main-branch menu with an Xbox controller on 2026-12-15 and reported, as stated by them:
+
+- The menus showed keyboard and mouse prompts.
+- One intended up or down push sometimes moved the selection 1 to 3 rows.
+- They could not select with the controller and used a trackpad click to launch.
+- Follow-up: they mainly used the left analog stick (D-pad behavior is unconfirmed). macOS IOHIDDevice listed an Xbox Wireless Controller over Bluetooth.
+
+Not confirmed: exact controller model and revision, which button they pressed to select, build identifier, bindings in use, and behavior of B and the other screens. Nothing in that report was physically validated beyond what the owner said. The fix below was first covered by synthetic input tests; the follow-up session is recorded after it.
+
+### Xbox menu fix (branch t3/xbox-menu-navigation, issue #1)
+
+- `gameplay/menu_nav.gd` handles all menu input: A accept, B back, Start/Esc pause and back, D-pad and arrows one row per press, left stick vertical with engage 0.6 / release 0.3 hysteresis, a 0.42 s initial delay and a 0.14 s repeat on the frame clock (independent of axis event rate), and a held stick must return to neutral after a screen change.
+- Rebind capture keeps priority, so A and B are bindable; Start cancels; a stick held when capture begins is ignored until neutral.
+- Prompts follow the last meaningful device: a connected pad at startup, connect events, any pad button, or a stick past 0.5 switch to large pad prompts (A accept, B back, Start pause) on title, pause, settings, controls, results and the flight controls card; a key, click or 6 px of real mouse travel switches back. Mouse hover cannot move the selection while the pad is active. Disconnect falls back to keyboard prompts with a notice and pauses flight; reconnect restores pad prompts.
+- Buttons held across a menu/flight switch are released so a confirming press cannot act in flight.
+- Flight bindings and handling are unchanged.
+- Test: `scripts/godot --headless -- --menu-input-test` (67 synthetic checks, never writes settings; `controls.persist` is off for that flag and for smoke/benchmark). Baseline on main f3ee7d1 with the same synthetic events: A, B and Start did nothing in the menu, and stick jitter across 0.5 moved three rows (wrapped on a 3-row title). One clean push gave one row, so the 1 to 3 row skip is reproduced only for threshold jitter, not hardware.
+- Owner follow-up (2026-12-15): in a second hands-on session the owner reported that the Xbox test build worked. That is their summary only. The exact controller model, button-by-button results, screen-by-screen results, reconnect and the D-pad were not itemised, so no full hardware matrix is claimed.
+- Not individually confirmed on hardware: Bluetooth reconnect and disconnect behavior (including auto-pause in flight), the D-pad, B and Start on every screen, rebinding A and B, and real stick noise.
+
 ## Remaining limitations
 
 - No full human playthrough, only an informal controller session, no resolutions other than 1440x900, no Retina-native 2880x1800 render test. Quality settings were not tuned because headroom is large at the default size.

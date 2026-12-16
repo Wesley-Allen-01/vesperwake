@@ -21,6 +21,8 @@ var settings := {"shake": true, "blur": true, "flashes": true, "sensitivity": 1.
 var bindings := []
 var page := 0
 var rebinding := -1
+var persist := true   # tests switch this off so they never write the owner's settings
+var _busy := {}       # axes held when capture began; ignored until they return to neutral
 var saved := ConfigFile.new()
 
 func _init() -> void:
@@ -77,12 +79,26 @@ func apply(i: int) -> void:
 		InputMap.action_add_event("boost", alternate)
 
 func save() -> void:
+	if not persist: return
 	for key in settings:
 		saved.set_value("settings", key, settings[key])
 	for i in ACTIONS.size():
 		for slot in 2:
 			saved.set_value(ACTIONS[i][0], str(slot), bindings[i][slot])
 	saved.save(SAVE_FILE)
+
+# Start capturing a binding for row i. Axes already pushed (a held stick) cannot become the binding.
+func begin_rebind(i: int, held_axes := []) -> void:
+	rebinding = i
+	_busy.clear()
+	var axes: Array = held_axes
+	if axes.is_empty():
+		for pad in Input.get_connected_joypads():
+			for axis in 6:
+				if absf(Input.get_joy_axis(pad, axis)) > 0.4:
+					axes.append(axis)
+	for axis in axes:
+		_busy[axis] = true
 
 func rows() -> Array:
 	var result := []
@@ -112,6 +128,7 @@ func capture(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			rebinding = -1
+			_busy.clear()
 			return true
 		clean = InputEventKey.new()
 		clean.physical_keycode = event.physical_keycode
@@ -125,6 +142,10 @@ func capture(event: InputEvent) -> bool:
 		clean = InputEventJoypadButton.new()
 		clean.button_index = event.button_index
 		slot = 1
+	elif event is InputEventJoypadMotion and _busy.has(event.axis):
+		if absf(event.axis_value) < 0.4:
+			_busy.erase(event.axis)
+		return false
 	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.8:
 		clean = InputEventJoypadMotion.new()
 		clean.axis = event.axis
