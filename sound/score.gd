@@ -37,6 +37,19 @@ const FX := {
 }
 const POOL_SIZE := 28
 
+## The full set of audio the score requires, keyed by stream id: {"stems": [ids in MIX order],
+## "paths": {id: res:// path}}. Tests derive their expectations from this, not from copies.
+static func catalog() -> Dictionary:
+	var paths := {}
+	for s in STEMS:
+		paths[s] = DIR + s + ".ogg"
+	for k in FX:
+		for f in FX[k][0]:
+			paths[f] = DIR + f + ".wav"
+	for k in STINGER:
+		paths[STINGER[k]] = DIR + STINGER[k] + ".ogg"
+	return {"stems": STEMS, "paths": paths}
+
 var phase := ""
 var _bus_music := "Music"
 var _bus_sfx := "SFX"
@@ -48,7 +61,9 @@ var _players: Array = []        # AudioStreamPlayer per stem (created once loade
 var _cur: PackedFloat32Array = PackedFloat32Array()
 var _tgt: PackedFloat32Array = PackedFloat32Array()
 var _rate: PackedFloat32Array = PackedFloat32Array()
-var _music_ready := false
+enum Bank { LOADING, READY, FAILED }
+var _bank := Bank.LOADING
+var _load_failures := {}        # stream id -> why it could not be used
 var _want := ""                 # phase requested before loading finished
 var _queued := ""               # phase waiting for next beat
 var _queue_t := 0.0
@@ -67,13 +82,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	_setup_buses()
-	for s in STEMS:
-		_request(DIR + s + ".ogg", s)
-	for k in FX:
-		for f in FX[k][0]:
-			_request(DIR + f + ".wav", f)
-	for k in STINGER:
-		_request(DIR + STINGER[k] + ".ogg", STINGER[k])
+	var paths: Dictionary = catalog()["paths"]
+	for key in paths:
+		_request(paths[key], key)
 	_cur.resize(STEMS.size()); _tgt.resize(STEMS.size()); _rate.resize(STEMS.size())
 	_cur.fill(SIL); _tgt.fill(SIL); _rate.fill(0.0)
 	for i in POOL_SIZE:
@@ -95,7 +106,6 @@ func _exit_tree() -> void:
 
 func shutdown() -> void:
 	_down = true
-	_music_ready = false
 	# Release every stream so quitting leaves no playbacks or resources alive.
 	for c in get_children():
 		if c is AudioStreamPlayer or c is AudioStreamPlayer3D:
@@ -110,12 +120,33 @@ func shutdown() -> void:
 	_loading.clear()
 
 # ---------------------------------------------------------------- public API
+func is_ready() -> bool:
+	return _bank == Bank.READY and not _down
+
+## True once loading has settled with at least one required asset missing or unusable.
+func has_failed() -> bool:
+	return _bank == Bank.FAILED
+
+## Stream id -> reason, for every required asset that could not be used.
+func load_failures() -> Dictionary:
+	return _load_failures
+
+func loaded_count() -> int:
+	return _streams.size()
+
+## The player that voices one stem, or null until the music is built.
+func stem_player(id: String) -> AudioStreamPlayer:
+	var i := STEMS.find(id)
+	if i == -1 or i >= _players.size():
+		return null
+	return _players[i]
+
 func set_phase(p: String) -> void:
 	if _down: return
 	if not MIX.has(p):
 		push_warning("score.gd: unknown phase '%s'" % p)
 		return
-	if not _music_ready:
+	if not is_ready():
 		_want = p
 		phase = p
 		return
@@ -170,13 +201,9 @@ func _setup_buses() -> void:
 	_music_base_db = AudioServer.get_bus_volume_db(AudioServer.get_bus_index(_bus_music))
 	# protect against stacked layers clipping: limiter on Master if the project hasn't set one up
 	if AudioServer.get_bus_effect_count(0) == 0:
-		for cls in ["AudioEffectHardLimiter", "AudioEffectLimiter"]:
-			if ClassDB.class_exists(cls):
-				var e = ClassDB.instantiate(cls)
-				if e != null:
-					if "ceiling_db" in e: e.ceiling_db = -0.8
-					AudioServer.add_bus_effect(0, e)
-					break
+		var limiter := AudioEffectHardLimiter.new()
+		limiter.ceiling_db = -0.8
+		AudioServer.add_bus_effect(0, limiter)
 
 func _ensure_bus(bus_name: String, db: float) -> String:
 	if AudioServer.get_bus_index(bus_name) == -1:
@@ -189,10 +216,12 @@ func _ensure_bus(bus_name: String, db: float) -> String:
 
 func _request(path: String, key: String) -> void:
 	if not ResourceLoader.exists(path):
-		push_warning("score.gd: missing %s (open the project once in Godot to import audio)" % path)
+		_load_failures[key] = "missing %s (open the project once in Godot to import audio)" % path
 		return
 	if ResourceLoader.load_threaded_request(path) == OK:
 		_loading.append([path, key])
+	else:
+		_load_failures[key] = "could not start loading %s" % path
 
 func _poll_loading() -> void:
 	var still: Array = []
@@ -200,26 +229,44 @@ func _poll_loading() -> void:
 		var st := ResourceLoader.load_threaded_get_status(e[0])
 		if st == ResourceLoader.THREAD_LOAD_LOADED:
 			var res = ResourceLoader.load_threaded_get(e[0])
-			if res is AudioStream:
+			if STEMS.has(e[1]) and not res is AudioStreamOggVorbis:
+				_load_failures[e[1]] = "%s is not an AudioStreamOggVorbis" % e[0]
+			elif res is AudioStream:
 				_streams[e[1]] = res
+			else:
+				_load_failures[e[1]] = "%s is not an AudioStream" % e[0]
 		elif st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			still.append(e)
+		else:
+			_load_failures[e[1]] = "failed to load %s" % e[0]
 	_loading = still
-	if _loading.is_empty() and not _music_ready:
+	if _loading.is_empty():
+		_settle_bank()
+
+## Runs once every request has finished: the bank is ready only if the whole catalog loaded.
+func _settle_bank() -> void:
+	for key in catalog()["paths"]:
+		if not _streams.has(key) and not _load_failures.has(key):
+			_load_failures[key] = "not loaded"
+	if _load_failures.is_empty():
 		_build_music()
+		return
+	_bank = Bank.FAILED
+	for key in _load_failures:
+		push_error("score.gd: %s: %s" % [key, _load_failures[key]])
+	push_error("score.gd: %d required audio asset(s) unavailable; the score will not start" % _load_failures.size())
 
 func _build_music() -> void:
 	for i in STEMS.size():
-		var s = _streams.get(STEMS[i])
+		var s: AudioStreamOggVorbis = _streams[STEMS[i]]
+		s.loop = true
 		var p := AudioStreamPlayer.new()
 		p.bus = _bus_music
 		p.volume_db = SIL
-		if s != null:
-			if "loop" in s: s.loop = true
-			p.stream = s
+		p.stream = s
 		add_child(p)
 		_players.append(p)
-	_music_ready = true
+	_bank = Bank.READY
 	# pad is the master clock: it always runs (silent when unused) so stems can join in sync
 	_start_stem(0)
 	if _want != "":
@@ -276,9 +323,9 @@ func _free_voice(now: float) -> int:
 
 func _process(delta: float) -> void:
 	if _down: return
-	if not _loading.is_empty() or not _music_ready:
+	if _bank == Bank.LOADING:
 		_poll_loading()
-	if not _music_ready:
+	if _bank != Bank.READY:
 		return
 	if _queued != "":
 		_queue_t -= delta

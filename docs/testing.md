@@ -31,7 +31,7 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | menu-input | `scripts/godot --headless -- --menu-input-test` | Menu navigation with synthetic keyboard, pad and stick events through the real input stack. |
 | python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, and the committed icon and hull tile. |
 | mission-smoke | `scripts/godot --headless -- --smoke-test` | The whole mission through the scripted pilot. Expect `SMOKE PASS`. |
-| audio (opt-in) | `sh tests/audio/run.sh` | Exports a native macOS fixture app and runs it with the dummy audio driver. Needs `.tools/export_templates/4.8.stable/macos.zip`. Writes `tests/audio/report.json`, then exits 1 if the report lists any error or a music loop that stopped or failed to wrap. It takes about 90 s and changes the committed report; restore it with `git checkout tests/audio/report.json` unless you mean to update it. |
+| audio (opt-in) | `sh tests/audio/run.sh` | Exports a native macOS fixture app and runs it with the dummy audio driver. Needs `.tools/export_templates/4.8.stable/macos.zip`. Writes `tests/audio/report.json`, then exits 1 if no fresh report was written, the app exited nonzero, or the report lists any failure or a music loop that stopped or failed to wrap. Prints `AUDIO FIXTURE PASS` on success. It takes about 90 s and changes the committed report; restore it with `git checkout tests/audio/report.json` unless you mean to update it. |
 
 Exit behavior: Godot suites call `quit(1)` on failure and the game flags quit with 1. Python suites exit 1 on failure. Headless runs print `ObjectDB instances were leaked` at exit. That is expected and does not affect the exit code.
 

@@ -1,5 +1,7 @@
 {
-  "errors": [],
+  "failures": [],
+  "limiter_on_master": true,
+  "load_failures": {},
   "load_ms": 15,
   "loops": {
     "air": {
@@ -55,90 +57,91 @@
   "missing": [],
   "mix_rate": 44100.0,
   "music_ready": true,
+  "passed": true,
   "phases": {
     "boss": {
       "post_limiter": {
         "clip_frames": 0,
-        "frames": 491008,
+        "frames": 482816,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.37236,
-        "min_win_rms": 0.09293,
+        "max_win_rms": 0.34215,
+        "min_win_rms": 0.05869,
         "nan": 0,
         "peak": 0.912,
         "peak_db": -0.8,
-        "rms_db": -11.4,
-        "sec": 11.13,
+        "rms_db": -11.6,
+        "sec": 10.95,
         "silent_250ms_windows": 0
       },
       "pre_limiter": {
-        "clip_frames": 9473,
-        "frames": 491520,
+        "clip_frames": 7383,
+        "frames": 483328,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.58135,
-        "min_win_rms": 0.09323,
+        "max_win_rms": 0.55437,
+        "min_win_rms": 0.06028,
         "nan": 0,
-        "peak": 2.6172,
-        "peak_db": 8.4,
-        "rms_db": -8.6,
-        "sec": 11.15,
+        "peak": 2.1667,
+        "peak_db": 6.7,
+        "rms_db": -9.1,
+        "sec": 10.96,
         "silent_250ms_windows": 0
       },
-      "wall_s": 12.03
+      "wall_s": 12.06
     },
     "combat": {
       "post_limiter": {
         "clip_frames": 0,
-        "frames": 400896,
+        "frames": 396800,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.29428,
-        "min_win_rms": 0.05103,
+        "max_win_rms": 0.29527,
+        "min_win_rms": 0.04356,
         "nan": 0,
         "peak": 0.912,
         "peak_db": -0.8,
-        "rms_db": -11.9,
-        "sec": 9.09,
+        "rms_db": -12.2,
+        "sec": 9.0,
         "silent_250ms_windows": 0
       },
       "pre_limiter": {
-        "clip_frames": 13691,
-        "frames": 401408,
+        "clip_frames": 11112,
+        "frames": 397312,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.54559,
-        "min_win_rms": 0.05168,
+        "max_win_rms": 0.52278,
+        "min_win_rms": 0.0443,
         "nan": 0,
-        "peak": 2.3057,
-        "peak_db": 7.3,
-        "rms_db": -7.9,
-        "sec": 9.1,
+        "peak": 2.399,
+        "peak_db": 7.6,
+        "rms_db": -8.4,
+        "sec": 9.01,
         "silent_250ms_windows": 0
       },
-      "wall_s": 10.0
+      "wall_s": 10.03
     },
     "defeat": {
       "post_limiter": {
         "clip_frames": 0,
-        "frames": 253440,
+        "frames": 249344,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.10706,
-        "min_win_rms": 0.05214,
+        "max_win_rms": 0.10135,
+        "min_win_rms": 0.04989,
         "nan": 0,
-        "peak": 0.3187,
-        "peak_db": -9.9,
-        "rms_db": -22.7,
-        "sec": 5.75,
+        "peak": 0.3035,
+        "peak_db": -10.4,
+        "rms_db": -23.1,
+        "sec": 5.65,
         "silent_250ms_windows": 0
       },
       "pre_limiter": {
         "clip_frames": 0,
-        "frames": 253952,
+        "frames": 249856,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.10703,
-        "min_win_rms": 0.05166,
+        "max_win_rms": 0.107,
+        "min_win_rms": 0.05222,
         "nan": 0,
-        "peak": 0.3216,
-        "peak_db": -9.9,
-        "rms_db": -22.6,
-        "sec": 5.76,
+        "peak": 0.3231,
+        "peak_db": -9.8,
+        "rms_db": -22.5,
+        "sec": 5.67,
         "silent_250ms_windows": 0
       },
       "wall_s": 5.96
@@ -146,42 +149,42 @@
     "flight": {
       "post_limiter": {
         "clip_frames": 0,
-        "frames": 417280,
+        "frames": 413696,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.20207,
-        "min_win_rms": 0.03622,
+        "max_win_rms": 0.20393,
+        "min_win_rms": 0.03632,
         "nan": 0,
-        "peak": 0.67,
-        "peak_db": -3.5,
-        "rms_db": -19.5,
-        "sec": 9.46,
+        "peak": 0.6195,
+        "peak_db": -4.2,
+        "rms_db": -19.6,
+        "sec": 9.38,
         "silent_250ms_windows": 0
       },
       "pre_limiter": {
         "clip_frames": 0,
-        "frames": 417792,
+        "frames": 413696,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.20563,
-        "min_win_rms": 0.03613,
+        "max_win_rms": 0.20362,
+        "min_win_rms": 0.03643,
         "nan": 0,
-        "peak": 0.67,
-        "peak_db": -3.5,
-        "rms_db": -19.5,
-        "sec": 9.47,
+        "peak": 0.6195,
+        "peak_db": -4.2,
+        "rms_db": -19.6,
+        "sec": 9.38,
         "silent_250ms_windows": 0
       },
-      "wall_s": 10.02
+      "wall_s": 10.03
     },
     "menu": {
       "post_limiter": {
         "clip_frames": 0,
         "frames": 331776,
         "longest_silence_s": 0.02,
-        "max_win_rms": 0.09431,
+        "max_win_rms": 0.09645,
         "min_win_rms": 0.00014,
         "nan": 0,
-        "peak": 0.3822,
-        "peak_db": -8.4,
+        "peak": 0.4049,
+        "peak_db": -7.9,
         "rms_db": -26.6,
         "sec": 7.52,
         "silent_250ms_windows": 2
@@ -190,45 +193,45 @@
         "clip_frames": 0,
         "frames": 331776,
         "longest_silence_s": 0.02,
-        "max_win_rms": 0.09447,
+        "max_win_rms": 0.0965,
         "min_win_rms": 0.00014,
         "nan": 0,
-        "peak": 0.3822,
-        "peak_db": -8.4,
+        "peak": 0.4049,
+        "peak_db": -7.9,
         "rms_db": -26.6,
         "sec": 7.52,
         "silent_250ms_windows": 2
       },
-      "wall_s": 8.16
+      "wall_s": 8.14
     },
     "victory": {
       "post_limiter": {
         "clip_frames": 0,
-        "frames": 331776,
+        "frames": 327168,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.10732,
-        "min_win_rms": 0.02367,
+        "max_win_rms": 0.10867,
+        "min_win_rms": 0.02441,
         "nan": 0,
-        "peak": 0.4467,
-        "peak_db": -7.0,
-        "rms_db": -21.5,
-        "sec": 7.52,
+        "peak": 0.4405,
+        "peak_db": -7.1,
+        "rms_db": -21.9,
+        "sec": 7.42,
         "silent_250ms_windows": 0
       },
       "pre_limiter": {
         "clip_frames": 0,
-        "frames": 331776,
+        "frames": 327680,
         "longest_silence_s": 0.0,
-        "max_win_rms": 0.1083,
-        "min_win_rms": 0.02396,
+        "max_win_rms": 0.11576,
+        "min_win_rms": 0.02632,
         "nan": 0,
-        "peak": 0.4507,
-        "peak_db": -6.9,
-        "rms_db": -21.5,
-        "sec": 7.52,
+        "peak": 0.469,
+        "peak_db": -6.6,
+        "rms_db": -21.3,
+        "sec": 7.43,
         "silent_250ms_windows": 0
       },
-      "wall_s": 7.99
+      "wall_s": 7.98
     }
   },
   "stems": {
@@ -281,6 +284,6 @@
       "loop": true
     }
   },
-  "streams_expected": 37,
+  "streams_expected": 33,
   "streams_loaded": 33
 }
