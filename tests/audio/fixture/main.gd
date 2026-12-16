@@ -25,6 +25,12 @@ func _ready() -> void:
 	out["mix_rate"] = AudioServer.get_mix_rate()
 	run()
 
+func master_limiter() -> AudioEffectHardLimiter:
+	for i in AudioServer.get_bus_effect_count(0):
+		var e := AudioServer.get_bus_effect(0, i)
+		if e is AudioEffectHardLimiter: return e
+	return null
+
 func drain(c: AudioEffectCapture, acc: Array) -> void:
 	var n := c.get_frames_available()
 	if n > 0:
@@ -82,7 +88,7 @@ func phase(name: String, secs: float, fx_script: Array = []) -> void:
 func run() -> void:
 	# 1) wait for async load
 	var t0 := Time.get_ticks_msec()
-	while not score.is_ready() and Time.get_ticks_msec() - t0 < 20000:
+	while not score.is_ready() and not score.has_failed() and Time.get_ticks_msec() - t0 < 20000:
 		await get_tree().process_frame
 	out["music_ready"] = score.is_ready()
 	out["load_ms"] = Time.get_ticks_msec() - t0
@@ -92,6 +98,13 @@ func run() -> void:
 	for k in cat["paths"]:
 		if not score._streams.has(k): missing.append(k)
 	out["missing"] = missing
+	out["load_failures"] = score.load_failures()
+	out["limiter_on_master"] = master_limiter() != null
+	if not score.is_ready():
+		# Nothing below can run without the full bank: report what is wrong and stop.
+		check_results()
+		finish()
+		return
 	var info := {}
 	for s in cat["stems"]:
 		var st = score._streams.get(s)
@@ -148,7 +161,10 @@ func run() -> void:
 # Explicit pass/fail checks over the collected measurements.
 func check_results() -> void:
 	if not out.get("music_ready", false): fail("score never became ready")
-	for m in out["missing"]: fail("missing stream: %s" % m)
+	for m in out["missing"]: fail("missing stream: %s (%s)" % [m, out["load_failures"].get(m, "no reason recorded")])
+	if not out.get("limiter_on_master", false): fail("Master has no AudioEffectHardLimiter")
+	if not out["missing"].is_empty() or not out.get("music_ready", false):
+		return
 	if out["streams_loaded"] != out["streams_expected"]:
 		fail("loaded %d of %d expected streams" % [out["streams_loaded"], out["streams_expected"]])
 	for s in cat["stems"]:
