@@ -53,7 +53,7 @@ The owner tested the existing main-branch menu with an Xbox controller on 2026-1
 - They could not select with the controller and used a trackpad click to launch.
 - Follow-up: they mainly used the left analog stick (D-pad behavior is unconfirmed). macOS IOHIDDevice listed an Xbox Wireless Controller over Bluetooth.
 
-Not confirmed: exact controller model and revision, which button they pressed to select, build identifier, bindings in use, and behavior of B and the other screens. Nothing here is physically validated beyond that report; the fix below is covered by synthetic input tests only until a second hands-on session.
+Not confirmed: exact controller model and revision, which button they pressed to select, build identifier, bindings in use, and behavior of B and the other screens. Nothing in that report was physically validated beyond what the owner said. The fix below was first covered by synthetic input tests; the follow-up session is recorded after it.
 
 ### Xbox menu fix (branch t3/xbox-menu-navigation, issue #1)
 
@@ -63,7 +63,8 @@ Not confirmed: exact controller model and revision, which button they pressed to
 - Buttons held across a menu/flight switch are released so a confirming press cannot act in flight.
 - Flight bindings and handling are unchanged.
 - Test: `scripts/godot --headless -- --menu-input-test` (67 synthetic checks, never writes settings; `controls.persist` is off for that flag and for smoke/benchmark). Baseline on main f3ee7d1 with the same synthetic events: A, B and Start did nothing in the menu, and stick jitter across 0.5 moved three rows (wrapped on a 3-row title). One clean push gave one row, so the 1 to 3 row skip is reproduced only for threshold jitter, not hardware.
-- Not hardware tested: physical Xbox pad, Bluetooth reconnect, D-pad on hardware, a real stick's axis noise.
+- Owner follow-up (2026-12-15): in a second hands-on session the owner reported that the Xbox test build worked. That is their summary only. The exact controller model, button-by-button results, screen-by-screen results, reconnect and the D-pad were not itemised, so no full hardware matrix is claimed.
+- Not individually confirmed on hardware: Bluetooth reconnect and disconnect behavior (including auto-pause in flight), the D-pad, B and Start on every screen, rebinding A and B, and real stick noise.
 
 ## Remaining limitations
 
