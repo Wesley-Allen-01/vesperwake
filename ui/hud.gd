@@ -83,11 +83,8 @@ var _smax := 120.0
 var _msg := ""
 var _msg_age := 0.0
 var _msg_mt0 := 0.0
-var _evo_prev := false
 var _evo_t := 99.0
-var _drift_prev := false
 var _drift_t := 99.0
-var _cam_prev := false
 var _cam_t := 99.0
 var _streaks: Array[Vector3] = []
 
@@ -158,6 +155,22 @@ func _v2(k: String, dflt := Vector2(-1, -1)) -> Vector2:
 	return dflt
 
 
+## Events from the game. Each call restarts its animation, even for a repeat.
+func post_message(text: String, duration: float) -> void:
+	_msg = text
+	_msg_age = 0.0
+	_msg_mt0 = duration
+
+func pulse_evolved() -> void:
+	_evo_t = 0.0
+
+func pulse_drift() -> void:
+	_drift_t = 0.0
+
+func pulse_view() -> void:
+	_cam_t = 0.0
+
+
 func present(data: Dictionary) -> void:
 	var nm := String(data.get("mode", "menu"))
 	var np := String(data.get("phase", "menu"))
@@ -165,24 +178,6 @@ func present(data: Dictionary) -> void:
 		_mode_t = 0.0
 	if np != _phase:
 		_hint_t = 0.0
-	var evo := bool(data.get("evolved", false))
-	if _seeded and evo and not _evo_prev:
-		_evo_t = 0.0
-	_evo_prev = evo
-	var dr := bool(data.get("drift", false))
-	if _seeded and dr != _drift_prev:
-		_drift_t = 0.0
-	_drift_prev = dr
-	var ck := bool(data.get("cockpit", false))
-	if _seeded and ck != _cam_prev:
-		_cam_t = 0.0
-	_cam_prev = ck
-	var msg := String(data.get("message", ""))
-	if msg != _msg:
-		_msg = msg
-		_msg_age = 0.0
-		var mt = data.get("message_time", 0.0)
-		_msg_mt0 = float(mt) if (mt is float or mt is int) else 0.0
 	_d = data
 	_mode = nm
 	_phase = np

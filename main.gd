@@ -8,6 +8,13 @@ const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
+
+## Game events the HUD animates from. Emitted where the change happens, never inferred from snapshots.
+signal message_posted(text: String, duration: float)
+signal drift_toggled
+signal view_toggled
+signal evolved_gained
+
 const DEFAULT_HANDLING = "v01"
 # The boss core opens when a plate breaks its seal and closes when time runs out or the plate is shattered.
 signal core_opened(foe: Dictionary)
@@ -175,6 +182,11 @@ func _ready() -> void:
 			hud.item_chosen.connect(choose)
 		if hud.has_signal("item_hovered"):
 			hud.item_hovered.connect(hover)
+		if hud.has_method("post_message"):
+			message_posted.connect(hud.post_message)
+			drift_toggled.connect(hud.pulse_drift)
+			view_toggled.connect(hud.pulse_view)
+			evolved_gained.connect(hud.pulse_evolved)
 	score = component("res://sound/score.gd")
 	if score:
 		add_child(score)
@@ -282,6 +294,7 @@ func cue(kind: String, pos := Vector3.INF) -> void:
 func announce(text: String, duration := 3.5) -> void:
 	message = text
 	message_time = duration
+	message_posted.emit(text, duration)
 
 func flying() -> bool:
 	return mode in ["flight","combat","boss"]
@@ -478,9 +491,11 @@ func action_pressed(action: String) -> void:
 	match action:
 		"drift":
 			flight.drift = not flight.drift
+			drift_toggled.emit()
 			announce("Inertial drift" if flight.drift else "Flight assist engaged", 1.5)
 		"view":
 			cockpit = not cockpit
+			view_toggled.emit()
 			exterior.visible = not cockpit
 			cockpit_view.visible = cockpit
 		"power":
@@ -522,6 +537,7 @@ func reset_scene() -> void:
 	aim = Vector3.FORWARD
 	shake = 0.0
 	hurt = 0.0
+	message = ""
 	message_time = 0.0
 	mission_time = 0.0
 	fire_delay = 0.0
@@ -674,6 +690,7 @@ func mission(dt: float) -> void:
 			shard.queue_free()
 			shard = null
 			evolved = true
+			evolved_gained.emit()
 			flight.shield = 1.0
 			hull = minf(1.0, hull + 0.34)
 			shake = 0.18
@@ -1356,7 +1373,7 @@ func hud_data() -> Dictionary:
 	return {"mode":mode, "phase":phase, "time":clock, "mission_time":mission_time,
 		"hull":hull, "shield":flight.shield, "energy":flight.energy, "boss_hp":boss_hp, "speed":flight.velocity.length(),
 		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
-		"objective":objective, "message":message, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
+		"objective":objective, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
 		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,

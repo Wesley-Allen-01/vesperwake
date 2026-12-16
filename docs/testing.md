@@ -26,6 +26,8 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | flight | `scripts/godot --headless --script res://tests/flight/flight_test.gd` | The flight module: tuning presets, settling, power cycle, evade, reset. |
 | aim | `scripts/godot --headless --script res://tests/aim/aim_test.gd` | Predictive aiming. With a locked, moving target, the HUD lead marker sits ahead of the target's motion. Reversing the lead offset in `intercept()` fails it. |
 | smoke-pilot | `scripts/godot --headless --script res://tests/smoke/pilot_test.gd` | The smoke pilot's own strictness: profiles, stages, styles, one-shot checkpoints, declared outcomes. |
+| hud | `scripts/godot --headless --script res://tests/hud/hud_test.gd` | HUD message and pulse timers driven through the HUD's event handlers: a repeated message slides in again, toggles pulse even when they cancel out in one frame, snapshots alone play no pulse. |
+| hud-speedlines | `scripts/godot --headless --script res://tests/hud/speedline_test.gd` | Boost speedlines follow the Motion blur setting: none with it Off, drawn with it On. |
 | menu-input | `scripts/godot --headless -- --menu-input-test` | Menu navigation with synthetic keyboard, pad and stick events through the real input stack. |
 | python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, and the committed icon and hull tile. |
 | mission-smoke | `scripts/godot --headless -- --smoke-test` | The whole mission through the scripted pilot. Expect `SMOKE PASS`. |

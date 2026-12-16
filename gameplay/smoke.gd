@@ -310,6 +310,9 @@ func run_stage() -> void:
 		Stage.ASTRAY:
 			if game.guide:
 				check(game.message.contains("Off course") and game.hud_data().objective.contains("Kestrels"), "off-course guidance")
+				game.hud._msg_age = 9.0
+				game.announce(game.message, 3.2)
+				check(game.hud._msg_age < 0.5, "a repeated message is shown again")
 				go(Stage.LEG2)
 		Stage.LEG2:
 			if game.leg >= 3:
@@ -372,8 +375,13 @@ func run_stage() -> void:
 			elif game.mode == "defeat":
 				check(false, "autopilot lost the boss fight")
 		Stage.REPLAY:
+			game.hud._drift_t = 99.0
+			game.hud._evo_t = 99.0
+			game.hud._cam_t = 99.0
 			game.choose(0)
 			check(game.mode == "flight" and not game.evolved and game.kills == 0 and game.leg == 0 and game.stats.telegraphs == 0, "replay reset")
+			check(game.hud._msg == "Kestrel flight, clear to launch." and game.hud._msg_age < 0.5, "launch line shows again after a replay")
+			check(game.hud._drift_t >= 99.0 and game.hud._evo_t >= 99.0 and game.hud._cam_t >= 99.0, "restart plays no toggle pulse")
 			go(Stage.IDLE)
 		Stage.IDLE:
 			if stage_ticks % 600 == 0:
