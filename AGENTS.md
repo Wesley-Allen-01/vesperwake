@@ -39,8 +39,22 @@ Take creative and technical ownership. Preserve the surprise of major reveals an
 
 The lead agent coordinates and does not implement. It scopes work, delegates implementation and verification to Claude and Codex, reviews results, coordinates integration, and reports status.
 
-Child agents complete one scoped task and never delegate further. Match the model to difficulty. Use Haiku 5.5 or GPT-6.2 Sol low for easy tasks, Sonnet 5.5 or GPT-6.2 Sol medium for typical tasks, and reserve GPT-6.3 Astra or Opus 5.5 for genuinely hard tasks.
+Child agents complete one scoped task. Match the model to difficulty. Use Haiku 5.5 or GPT-6.2 Sol low for easy tasks, Sonnet 5.5 or GPT-6.2 Sol medium for typical tasks, and reserve GPT-6.3 Astra or Opus 5.5 for genuinely hard tasks.
 
 Avoid duplicate work. Before each batch and at every handoff, check provider usage and reset times. If a provider has 20% or less left in any relevant window, reserve that provider for wrap-up. Keep enough Codex capacity for coordination. If telemetry is unavailable, disclose it and use small bounded tasks.
 
 Stay within included usage with no paid overflow. Before stopping, save a resumable handoff covering completed work, tests, remaining issues, and the next step.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for Wesley-Allen-01/vesperwake, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels are used as-is: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.

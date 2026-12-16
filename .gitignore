@@ -5,6 +5,8 @@
 /.tools/
 /build/
 *.app/
+# Local versioned handoffs
+/docs/handoffs/
 # Unrelated local tools
 /Agent Watch.app/
 /tools/agent-watch/
