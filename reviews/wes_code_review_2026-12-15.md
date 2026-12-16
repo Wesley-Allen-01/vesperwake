@@ -61,7 +61,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-001 | One untyped Dictionary is the enemy record for fighters and the boss | high | Confirmed | IT, IS, SV | main.gd:762 | open | #13 |
 | WCR-002 | `hud_data()` is a 35-key Dictionary read through defaulting accessors, and its keys have drifted | high | Confirmed | IT, SO | main.gd:1261 | open | #18 |
 | WCR-003 | The HUD finds new messages by comparing strings, so a repeated message is never shown | high | Confirmed | IE, SV | ui/hud.gd:178 | fixed (PR #24) | #11 |
-| WCR-004 | `locked` outlives its target, so the next wave is auto-locked | high | Confirmed | IS | main.gd:557 | fixed | #8 |
+| WCR-004 | `locked` outlives its target, so the next wave is auto-locked | high | Confirmed | IS | main.gd:557 | fixed (PR #30) | #8 |
 | WCR-005 | `reset_scene()` clears fields by hand and misses ship-art evolution state | high | Confirmed | IS | main.gd:441 | open | #9 |
 | WCR-006 | Flight and pause hints hard-code default bindings | high | Confirmed | SS | ui/hud.gd:1352 | fixed (PR #25) | #10 |
 | WCR-007 | The audio fixture's expected stream count is a separate constant and is wrong (37 vs 33) | high | Confirmed | SS | tests/audio/fixture/main.gd:84 | fixed (PR #27) | #7 |
@@ -233,7 +233,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-004: `locked` outlives its target, so the next wave is auto-locked
 
-- Status: fixed
+- Status: fixed (PR #30)
 - Issue: #8
 - Severity: high
 - Confidence: Confirmed
