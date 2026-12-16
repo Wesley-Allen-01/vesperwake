@@ -1,0 +1,54 @@
+# Testing
+
+Everything here is free, runs headless on the Mac and fails with a nonzero exit code. The choice of runners is recorded in `docs/adr/0001-headless-test-harness.md`.
+
+## Prerequisites
+
+- Godot 4.8 at `.tools/Godot.app` (see the README toolchain section). `scripts/godot` stops with an install message when it is missing.
+- After a fresh checkout or new files, import once: `scripts/godot --headless --editor --import`.
+- Python 3 with `numpy` and `Pillow` for the Python suites: `python3 -m pip install numpy Pillow`.
+- `ffmpeg` is needed only to re-bake sound, not for the tests.
+
+## Run everything
+
+```sh
+scripts/test            # every suite below, then the mission smoke test
+scripts/test --quick    # skip the mission smoke test
+scripts/test --audio    # also run the native audio fixture (slow, see below)
+```
+
+It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`, or `FAILED: <names>` and exit code 1. A `SCRIPT ERROR` or `Parse Error` in any Godot log also counts as a failure.
+
+## Run one suite
+
+| Suite | Command | Covers |
+| --- | --- | --- |
+| flight | `scripts/godot --headless --script res://tests/flight/flight_test.gd` | The flight module: tuning presets, settling, power cycle, evade, reset. |
+| aim | `scripts/godot --headless --script res://tests/aim/aim_test.gd` | Predictive aiming. With a locked, moving target, the HUD lead marker sits ahead of the target's motion. Reversing the lead offset in `intercept()` fails it. |
+| smoke-pilot | `scripts/godot --headless --script res://tests/smoke/pilot_test.gd` | The smoke pilot's own strictness: profiles, stages, styles, one-shot checkpoints, declared outcomes. |
+| menu-input | `scripts/godot --headless -- --menu-input-test` | Menu navigation with synthetic keyboard, pad and stick events through the real input stack. |
+| python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, and the committed icon and hull tile. |
+| mission-smoke | `scripts/godot --headless -- --smoke-test` | The whole mission through the scripted pilot. Expect `SMOKE PASS`. |
+| audio (opt-in) | `sh tests/audio/run.sh` | Exports a native macOS fixture app and runs it with the dummy audio driver. Needs `.tools/export_templates/4.8.stable/macos.zip`. Writes `tests/audio/report.json`, then exits 1 if the report lists any error or a music loop that stopped or failed to wrap. It takes about 90 s and changes the committed report; restore it with `git checkout tests/audio/report.json` unless you mean to update it. |
+
+Exit behavior: Godot suites call `quit(1)` on failure and the game flags quit with 1. Python suites exit 1 on failure. Headless runs print `ObjectDB instances were leaked` at exit. That is expected and does not affect the exit code.
+
+### Smoke pilot options
+
+```sh
+scripts/godot --headless -- --smoke-test                    # expert pilot, full mission
+scripts/godot --headless -- --smoke-test --pilot=novice     # balance probe, must end in victory
+scripts/godot --headless -- --smoke-test --pilot=lazy       # balance probe, must end in defeat
+```
+
+An unknown `--pilot=` value prints the accepted names, `SMOKE FAIL`, and exits 1 before the mission starts. The probes stop at the first ending and fail if it is not the outcome declared in `PROBE_OUTCOME` in `gameplay/smoke.gd`. Change that table on purpose when a balance change flips an outcome.
+
+## Add a test
+
+1. Put the file in `tests/<area>/<name>_test.gd`, `extends SceneTree`, with the `check()` helper, a final `quit(1 if failures > 0 else 0)`, and a header comment holding the run command.
+2. To drive the game, instantiate `res://main.tscn`, call `set_physics_process(false)`, add it to `root` in `_initialize()`, and start the checks from the first `_process` call. Step with `game.step(1.0 / 60.0)`. See `tests/aim/aim_test.gd`.
+3. Assert through public output: input actions, `hud_data()`, end screens and signals. Avoid enemy and boss dictionary fields, so a storage refactor does not break the test.
+4. Add the suite to `scripts/test` and to the table above.
+5. Prove it can fail: break the behavior it protects, confirm a nonzero exit, and restore the code.
+
+Python tests go in `tests/python/test_*.py` and need no registration. The art generators write into the repository when imported, so their tests inspect the committed outputs.

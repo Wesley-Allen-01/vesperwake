@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs every headless suite and exits nonzero if any of them fails.
+#   scripts/test            all Godot suites, the Python suites and the mission smoke test
+#   scripts/test --quick    skip the mission smoke test
+#   scripts/test --audio    also run the native audio fixture (slow: exports and launches a macOS app)
+# See docs/testing.md for what each suite covers and how to add one.
+set -u
+
+project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$project_dir"
+
+quick=0
+audio=0
+for arg in "$@"; do
+    case "$arg" in
+        --quick) quick=1 ;;
+        --audio) audio=1 ;;
+        *) printf 'usage: scripts/test [--quick] [--audio]\n' >&2; exit 2 ;;
+    esac
+done
+
+failed=""
+run() {
+    name=$1
+    shift
+    printf '\n== %s\n' "$name"
+    if "$@"; then
+        printf '== %s: pass\n' "$name"
+    else
+        printf '== %s: FAIL\n' "$name" >&2
+        failed="$failed $name"
+    fi
+}
+
+# Runs scripts/godot with the arguments. Fails on a nonzero exit code or on a script error in the log,
+# because a script that cannot load can still leave Godot exiting 0.
+godot_run() {
+    log=$(mktemp)
+    scripts/godot --headless "$@" >"$log" 2>&1
+    code=$?
+    cat "$log"
+    errors=$(grep -c 'SCRIPT ERROR\|Parse Error' "$log")
+    rm -f "$log"
+    [ "$code" -eq 0 ] && [ "$errors" -eq 0 ]
+}
+
+run flight godot_run --script res://tests/flight/flight_test.gd
+run aim godot_run --script res://tests/aim/aim_test.gd
+run smoke-pilot godot_run --script res://tests/smoke/pilot_test.gd
+run menu-input godot_run -- --menu-input-test
+run python python3 -m unittest discover -s tests/python -v
+if [ "$quick" -eq 0 ]; then
+    run mission-smoke godot_run -- --smoke-test
+fi
+if [ "$audio" -eq 1 ]; then
+    run audio sh tests/audio/run.sh
+fi
+
+if [ -n "$failed" ]; then
+    printf '\nFAILED:%s\n' "$failed" >&2
+    exit 1
+fi
+printf '\nALL PASS\n'

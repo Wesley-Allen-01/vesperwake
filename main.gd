@@ -8,6 +8,9 @@ const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
 const DEFAULT_HANDLING = "v01"
+# The boss core opens when a plate breaks its seal and closes when time runs out or the plate is shattered.
+signal core_opened(foe: Dictionary)
+signal core_closed(foe: Dictionary)
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -1070,6 +1073,7 @@ func open_core(foe: Dictionary) -> void:
 	fx.burst(foe.node.position, 12.0, Effects.BLOOM, true)
 	cue("boss", foe.node.position)
 	announce("Armor venting. The core is open. Fire!", 3.0)
+	core_opened.emit(foe)
 
 func close_core(foe: Dictionary) -> void:
 	foe.exposed = false
@@ -1077,6 +1081,7 @@ func close_core(foe: Dictionary) -> void:
 	foe.mode_t = 1.4
 	foe.step = 0
 	announce("Armor resealing. Brace for its next attack.", 2.6)
+	core_closed.emit(foe)
 
 func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	if foe.mode == "dying":
@@ -1094,6 +1099,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 		return
 	foe.hp = floor_hp
 	foe.exposed = false
+	core_closed.emit(foe)
 	clear_hostile_bolts()
 	hide_line(foe)
 	fx.burst(foe.node.position, 26.0, Effects.SOLAR, true)
