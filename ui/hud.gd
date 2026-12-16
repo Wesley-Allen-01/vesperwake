@@ -846,8 +846,8 @@ func _draw_hud(a: float) -> void:
 	if _b("boss_exposed") and _phase == "boss":
 		var ep := (0.6 + 0.4 * sin(_t * 5.0)) if flashes else 0.8
 		_edge_glow(GOLD, 120.0 * u, 0.20 * ep * a)
-	if _b("boosting") and _f("blur", 1.0) > 0.05:
-		_draw_speedlines(cen, a * _f("blur", 1.0) * (1.0 if flashes else 0.5))
+	if _b("boosting") and _b("blur", true):
+		_draw_speedlines(cen, a * (1.0 if flashes else 0.5))
 	_draw_evo_ring(_reticle_pos(), a, flashes)
 	_draw_waypoint(a)
 	_draw_targets(a)
