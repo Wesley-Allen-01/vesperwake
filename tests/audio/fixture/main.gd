@@ -1,7 +1,7 @@
 extends Node3D
 # Headless-friendly audio test: captures Master (pre- and post-limiter) per phase and reports stats.
-const STEMS := ["pad","air","bells","pulse","drums","bass","arp","strings","brass","boss_drone","boss_choir","boss_drums"]
 var score
+var cat: Dictionary
 var cap_post: AudioEffectCapture
 var cap_pre: AudioEffectCapture
 var out := {"failures": [], "phases": {}, "loops": {}}
@@ -12,7 +12,9 @@ func fail(msg: String) -> void:
 
 func _ready() -> void:
 	var cam := Camera3D.new(); add_child(cam)
-	score = load("res://sound/score.gd").new(); add_child(score)
+	var Score = load("res://sound/score.gd")
+	cat = Score.catalog()
+	score = Score.new(); add_child(score)
 	# capture taps: pre-limiter at index 0, post-limiter at end
 	AudioServer.add_bus_effect(0, AudioEffectCapture.new())
 	cap_post = AudioServer.get_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
@@ -80,23 +82,18 @@ func phase(name: String, secs: float, fx_script: Array = []) -> void:
 func run() -> void:
 	# 1) wait for async load
 	var t0 := Time.get_ticks_msec()
-	while not score._music_ready and Time.get_ticks_msec() - t0 < 20000:
+	while not score.is_ready() and Time.get_ticks_msec() - t0 < 20000:
 		await get_tree().process_frame
-	out["music_ready"] = score._music_ready
+	out["music_ready"] = score.is_ready()
 	out["load_ms"] = Time.get_ticks_msec() - t0
-	out["streams_loaded"] = score._streams.size()
-	out["streams_expected"] = 12 + 2 + 3*5 + 2 + 1 + 1 + 1 + 1 + 1 + 1  # filled below by explicit check
+	out["streams_loaded"] = score.loaded_count()
+	out["streams_expected"] = cat["paths"].size()
 	var missing := []
-	for s in STEMS:
-		if not score._streams.has(s): missing.append(s)
-	for k in score.FX:
-		for f in score.FX[k][0]:
-			if not score._streams.has(f): missing.append(f)
-	for k in score.STINGER:
-		if not score._streams.has(score.STINGER[k]): missing.append(score.STINGER[k])
+	for k in cat["paths"]:
+		if not score._streams.has(k): missing.append(k)
 	out["missing"] = missing
 	var info := {}
-	for s in STEMS:
+	for s in cat["stems"]:
 		var st = score._streams.get(s)
 		if st: info[s] = {"loop": st.loop, "len": snappedf(st.get_length(), 0.01)}
 	out["stems"] = info
@@ -132,9 +129,8 @@ func run() -> void:
 	# loop test: each stem seeked 0.6 s before end, captured via solo on a temp bus is overkill;
 	# instead verify wrap by playback position going backwards while playing.
 	score.set_phase("menu")
-	for s in STEMS:
-		var i := STEMS.find(s)
-		var p: AudioStreamPlayer = score._players[i]
+	for s in cat["stems"]:
+		var p: AudioStreamPlayer = score.stem_player(s)
 		p.volume_db = -20.0; p.bus = "Music"
 		p.stop(); p.play(maxf(p.stream.get_length() - 0.6, 0.0))
 		var wrapped := false; var last := p.get_playback_position(); var tt := 0.0
@@ -153,7 +149,9 @@ func run() -> void:
 func check_results() -> void:
 	if not out.get("music_ready", false): fail("score never became ready")
 	for m in out["missing"]: fail("missing stream: %s" % m)
-	for s in STEMS:
+	if out["streams_loaded"] != out["streams_expected"]:
+		fail("loaded %d of %d expected streams" % [out["streams_loaded"], out["streams_expected"]])
+	for s in cat["stems"]:
 		var l: Dictionary = out["loops"].get(s, {})
 		if not l.get("wrapped", false): fail("stem '%s' did not wrap" % s)
 		if not l.get("still_playing", false): fail("stem '%s' stopped after wrapping" % s)

@@ -37,6 +37,19 @@ const FX := {
 }
 const POOL_SIZE := 28
 
+## The full set of audio the score requires, keyed by stream id: {"stems": [ids in MIX order],
+## "paths": {id: res:// path}}. Tests derive their expectations from this, not from copies.
+static func catalog() -> Dictionary:
+	var paths := {}
+	for s in STEMS:
+		paths[s] = DIR + s + ".ogg"
+	for k in FX:
+		for f in FX[k][0]:
+			paths[f] = DIR + f + ".wav"
+	for k in STINGER:
+		paths[STINGER[k]] = DIR + STINGER[k] + ".ogg"
+	return {"stems": STEMS, "paths": paths}
+
 var phase := ""
 var _bus_music := "Music"
 var _bus_sfx := "SFX"
@@ -67,13 +80,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	_setup_buses()
-	for s in STEMS:
-		_request(DIR + s + ".ogg", s)
-	for k in FX:
-		for f in FX[k][0]:
-			_request(DIR + f + ".wav", f)
-	for k in STINGER:
-		_request(DIR + STINGER[k] + ".ogg", STINGER[k])
+	var paths: Dictionary = catalog()["paths"]
+	for key in paths:
+		_request(paths[key], key)
 	_cur.resize(STEMS.size()); _tgt.resize(STEMS.size()); _rate.resize(STEMS.size())
 	_cur.fill(SIL); _tgt.fill(SIL); _rate.fill(0.0)
 	for i in POOL_SIZE:
@@ -110,6 +119,19 @@ func shutdown() -> void:
 	_loading.clear()
 
 # ---------------------------------------------------------------- public API
+func is_ready() -> bool:
+	return _music_ready
+
+func loaded_count() -> int:
+	return _streams.size()
+
+## The player that voices one stem, or null until the music is built.
+func stem_player(id: String) -> AudioStreamPlayer:
+	var i := STEMS.find(id)
+	if i == -1 or i >= _players.size():
+		return null
+	return _players[i]
+
 func set_phase(p: String) -> void:
 	if _down: return
 	if not MIX.has(p):
