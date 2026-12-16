@@ -1,7 +1,7 @@
 extends SceneTree
 # Dirty-restart check (WCR-005, WCR-060). Launch, record a snapshot, fly a shot, then dirty the run
-# (evolve, fight, lock, announce, burn rng, flip the gun) and restart from the pause menu and from
-# the defeat screen. The first frame after each restart must match a fresh launch, and so must the first shot.
+# (evolve, fight, lock, announce, burn rng, flip the gun) and restart from the pause menu and by returning to
+# the title and launching again. The first frame after each restart must match a fresh launch, and so must the first shot.
 # Run: scripts/godot --headless --script res://tests/restart/restart_test.gd
 # Exits 0 on success and 1 when any check fails.
 
