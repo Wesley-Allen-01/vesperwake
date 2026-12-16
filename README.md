@@ -84,9 +84,14 @@ scripts/godot                                   # open the Godot editor
 scripts/godot --headless --editor --import      # import assets after a fresh checkout or new files
 scripts/godot --headless -- --smoke-test        # scripted pilot without a window
 scripts/godot --path . -- --smoke-test          # same pilot in a window
+scripts/test                                    # every headless suite, then the mission smoke test
 ```
 
 Arguments after `--` are passed to the game.
+
+## Test
+
+`scripts/test` runs every headless suite (flight, aiming, smoke pilot, menu input, Python tools) and the mission smoke test, and exits nonzero if any fails. `scripts/test --quick` skips the mission smoke test, and `scripts/test --audio` adds the slow native audio fixture. `docs/testing.md` lists each suite's own command, the prerequisites (Godot, `numpy`, `Pillow`) and how to add a test.
 
 ## Build the Mac app
 
@@ -112,7 +117,7 @@ Pass these flags after `--`.
 
 | Flag | Effect |
 | --- | --- |
-| `--smoke-test` | Plays the full mission with a scripted pilot. It covers the title, settings, launch, the survey, off-course guidance, pause, cockpit view, combat, boss, evolution, victory, replay, defeat, retry and return to the title. It quits with `SMOKE PASS` or `SMOKE FAIL`. Autopause is off. |
+| `--smoke-test` | Plays the full mission with a scripted pilot. `--pilot=expert\|novice\|lazy` picks the pilot. The default `expert` is the regression run. `novice` must end in victory and `lazy` in defeat, and an unknown name exits 1 before the mission starts. It covers the title, settings, launch, the survey, off-course guidance, pause, cockpit view, combat, boss, evolution, victory, replay, defeat, retry and return to the title. It quits with `SMOKE PASS` or `SMOKE FAIL`. Autopause is off. |
 | `--benchmark` | Records frame times during quiet flight, dense combat and the boss after a 24-frame warmup, using 180 frames per sample. It prints mean, median, p95, p99 and worst frame time with video memory, draw calls, triangles and the peak bolts and enemies seen. It needs a display. Process memory is not available from the release build, so read it from `ps -o rss`. |
 | `--no-vsync` | Turns vsync off so a benchmark shows real GPU headroom. Without it frames sit at the 16.67 ms display limit. |
 | `--capture-dir=/absolute/path` | Saves a PNG at each pilot stage after waiting for fading panels to finish. It needs a display. |

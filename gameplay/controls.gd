@@ -1,5 +1,7 @@
 extends RefCounted
 
+const MenuNav = preload("res://gameplay/menu_nav.gd")
+
 # Each row has one keyboard or mouse binding and one controller binding.
 # Signed axis values encode the direction as ±(axis + 1).
 const ACTIONS = [
@@ -120,13 +122,16 @@ func label_for(event: InputEvent) -> String:
 		if event.axis == 4 or event.axis == 5:
 			return "LT" if event.axis == 4 else "RT"
 		return ["LS X", "LS Y", "RS X", "RS Y"][event.axis] + ("+" if event.axis_value > 0 else "−")
-	return ["A","B","X","Y","Back","Guide","Start","LS","RS","LB","RB","Up","Down","Left","Right","Share","P1","P2","P3","P4","Touch"][event.button_index] if event.button_index <= 20 else "Pad %s" % event.button_index
+	return pad_label(event.button_index)
+
+static func pad_label(button: int) -> String:
+	return ["A","B","X","Y","Back","Guide","Start","LS","RS","LB","RB","Up","Down","Left","Right","Share","P1","P2","P3","P4","Touch"][button] if button <= 20 else "Pad %s" % button
 
 func capture(event: InputEvent) -> bool:
 	var clean: InputEvent
 	var slot := 0
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
+		if event.keycode in MenuNav.keys["pause"]:
 			rebinding = -1
 			_busy.clear()
 			return true
@@ -136,7 +141,7 @@ func capture(event: InputEvent) -> bool:
 		clean = InputEventMouseButton.new()
 		clean.button_index = event.button_index
 	elif event is InputEventJoypadButton and event.pressed:
-		if event.button_index == JOY_BUTTON_START:
+		if event.button_index == MenuNav.pad["pause"]:
 			rebinding = -1
 			return true
 		clean = InputEventJoypadButton.new()
