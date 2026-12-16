@@ -15,6 +15,7 @@ signal item_chosen(index: int)
 signal item_hovered(index: int)
 
 const Power = preload("res://gameplay/power.gd")
+const Hints = preload("res://gameplay/hints.gd")
 const INK := Color(0.016, 0.027, 0.043)
 const ICE := Color(0.68, 0.94, 0.98)
 const CYAN := Color(0.37, 0.85, 0.91)
@@ -542,22 +543,27 @@ func _brand_small(x: float, y: float, a: float) -> void:
 	_stroke_text("VESPERWAKE", Vector2(x + 46.0 * u, y + 9.0 * u), 15.0 * u, 1.6, _col(ICE, 0.95 * a), 1.3 * u)
 
 
+## Menu prompt labels from the snapshot; the menu mapping is global, so a bare snapshot can read it directly.
+func _hint_menu() -> Dictionary:
+	var hints: Dictionary = _d.get("hints", {})
+	return hints.get("menu", Hints.menu_labels())
+
+
 func _nav_hints(x: float, y: float, a: float, ml: float) -> void:
 	var note := String(_d.get("pad_note", ""))
+	var menu := _hint_menu()
 	if _b("pad"):
 		# Controller prompts are large and tinted so they read first when a pad is in use.
-		var items := [[["LS", "D-PAD"], "SELECT", ICE], [["A"], "ACCEPT", TURQ], [["B"], "BACK", CORAL_HOT], [["START"], "PAUSE", ICE]]
+		var tints := [ICE, TURQ, CORAL_HOT]
 		var yy := y - 7.0 * _u
 		var xx := x
-		for it in items:
-			xx += _hint_item(Vector2(xx, yy), it[0], it[1], a, true, 1.5, it[2]) + 30.0 * _u
-		_micro("KEYBOARD  ENTER  ESC    MOUSE  CLICK", Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
+		for it in Hints.nav_items(menu, true):
+			xx += _hint_item(Vector2(xx, yy), it[0], it[1], a, true, 1.5, tints[it[2]]) + 30.0 * _u
 	else:
-		var items := [[["^", "v"], "SELECT"], [["ENTER"], "ACCEPT"], [["ESC"], "BACK"]]
 		var xx := x
-		for it in items:
+		for it in Hints.nav_items(menu, false):
 			xx += _hint_item(Vector2(xx, y), it[0], it[1], a) + 26.0 * _u
-		_micro("MOUSE  CLICK    PAD  D-PAD  A  B", Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
+	_micro(Hints.nav_note(menu, _b("pad")), Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
 	if not note.is_empty():
 		_micro(note, Vector2(x, y - 26.0 * _u), 10.0, _col(CORAL_HOT, a * (0.7 + 0.3 * sin(_t * 6.0))), 0.28)
 
@@ -696,22 +702,19 @@ func _draw_options(a: float) -> void:
 	_c.draw_line(Vector2(ml, oy + 162.0 * u), Vector2(ml + 40.0 * u, oy + 162.0 * u), _col(CORAL, a), 2.0 * u, true)
 	if _b("rebinding"):
 		var bl := 0.6 + 0.4 * sin(_t * 7.0)
-		_micro("AWAITING INPUT  //  PRESS ANY KEY OR BUTTON  //  " + ("START CANCELS" if _b("pad") else "ESC CANCELS"), Vector2(ml, oy + 172.0 * u), 9.5,
-			_col(CORAL_HOT, a * bl), 0.18)
+		_micro(Hints.rebind_prompt(_hint_menu(), _b("pad")), Vector2(ml, oy + 172.0 * u), 9.5, _col(CORAL_HOT, a * bl), 0.18)
 	else:
-		_micro("SELECT A ROW  //  " + ("A TO CHANGE  //  B BACK" if _b("pad") else "ENTER TO CHANGE"), Vector2(ml, oy + 172.0 * u), 9.5, _col(DIM, a), 0.18)
+		_micro(Hints.settings_prompt(_hint_menu(), _b("pad")), Vector2(ml, oy + 172.0 * u), 9.5, _col(DIM, a), 0.18)
 	_draw_list(ml, oy + 214.0 * u, _h - 96.0 * u, row_w, a, true, t, CORAL)
 	_nav_hints(ml, _h - 26.0 * u - 34.0 * u, a, ml)
 
 
 func _controls_card(x: float, y: float, w: float, a: float) -> void:
 	var u := _u
-	var entries := [
-		[["W", "A", "S", "D"], "THRUST / STRAFE"], [["SPACE", "C"], "CLIMB / DESCEND"], [["Q", "E"], "ROLL"],
-		[["MOUSE"], "AIM  (OR ARROWS)"], [["LMB"], "FIRE"], [["RMB"], "BOOST"],
-		[["SHIFT"], "DODGE"], [["F"], "TOGGLE DRIFT"], [["V"], "CAMERA"],
-		[["R"], "CYCLE POWER"], [["TAB"], "LOCK TARGET"], [["ESC"], "PAUSE / BACK"],
-	]
+	var hints: Dictionary = _d.get("hints", {})
+	if hints.is_empty():
+		return
+	var entries := Hints.card_entries(hints)
 	if _b("pad"):
 		var pk: Array = _d.get("pad_keys", [])
 		if not pk.is_empty():
@@ -838,8 +841,8 @@ func _draw_hud(a: float) -> void:
 	if _b("boss_exposed") and _phase == "boss":
 		var ep := (0.6 + 0.4 * sin(_t * 5.0)) if flashes else 0.8
 		_edge_glow(GOLD, 120.0 * u, 0.20 * ep * a)
-	if _b("boosting") and _f("blur", 1.0) > 0.05:
-		_draw_speedlines(cen, a * _f("blur", 1.0) * (1.0 if flashes else 0.5))
+	if _b("boosting") and _b("blur", true):
+		_draw_speedlines(cen, a * (1.0 if flashes else 0.5))
 	_draw_evo_ring(_reticle_pos(), a, flashes)
 	_draw_waypoint(a)
 	_draw_targets(a)
@@ -1361,23 +1364,10 @@ func _draw_hints(a: float, m: float) -> void:
 	var u := _u
 	var cx := _w * 0.5
 	var y := _h - m - 20.0 * u
-	var pages: Array = []
-	match _phase:
-		"flight":
-			pages = [
-				[[["W", "A", "S", "D"], "THRUST / STRAFE"], [["MOUSE"], "AIM"], [["SPACE", "C"], "CLIMB / DESCEND"]],
-				[[["Q", "E"], "ROLL"], [["RMB"], "BOOST"], [["SHIFT"], "DODGE"]],
-				[[["F"], "DRIFT"], [["V"], "CAMERA"], [["R"], "POWER"]],
-			]
-		"combat":
-			pages = [
-				[[["LMB"], "FIRE"], [["TAB"], "LOCK TARGET"], [["SHIFT"], "DODGE"]],
-				[[["R"], "CYCLE POWER"], [["RMB"], "BOOST"], [["F"], "DRIFT"]],
-			]
-		"boss":
-			pages = [
-				[[["LMB"], "FIRE"], [["SHIFT"], "DODGE"], [["R"], "CYCLE POWER"]],
-			]
+	var hints: Dictionary = _d.get("hints", {})
+	if hints.is_empty():
+		return
+	var pages := Hints.flight_pages(_phase, hints)
 	var dur := 6.5
 	var total := dur * float(pages.size())
 	var shown := false
@@ -1390,7 +1380,7 @@ func _draw_hints(a: float, m: float) -> void:
 			_hint_row(Vector2(cx, y - 8.0 * u), pages[idx], a * ha)
 			shown = true
 	if not shown:
-		_micro("ESC  CONTROLS", Vector2(cx, y), 8.5, _col(DIM, 0.45 * a), 0.3, 1)
+		_micro(Hints.pause_prompt(hints["menu"]), Vector2(cx, y), 8.5, _col(DIM, 0.45 * a), 0.3, 1)
 
 
 # ---------------------------------------------------------------- root draw

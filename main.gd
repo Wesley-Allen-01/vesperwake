@@ -5,6 +5,7 @@ const Effects = preload("res://gameplay/effects.gd")
 const Smoke = preload("res://gameplay/smoke.gd")
 const MenuNav = preload("res://gameplay/menu_nav.gd")
 const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
+const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
 
@@ -15,6 +16,9 @@ signal view_toggled
 signal evolved_gained
 
 const DEFAULT_HANDLING = "v01"
+# The boss core opens when a plate breaks its seal and closes when time runs out or the plate is shattered.
+signal core_opened(foe: Dictionary)
+signal core_closed(foe: Dictionary)
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -481,21 +485,7 @@ func on_pad_changed(id: int, connected: bool) -> void:
 
 # Controller labels for the flight controls card, from the live bindings.
 func pad_keys() -> Array:
-	var rows := []
-	for pair in [["ahead","back","THRUST"],["left","right","STRAFE"],["up","down","CLIMB / DESCEND"],["roll_l","roll_r","ROLL"],
-			["aim_l","aim_r","TURN"],["aim_u","aim_d","PITCH"],["fire","","FIRE"],["boost","","BOOST"],["dodge","","DODGE"],
-			["drift","","TOGGLE DRIFT"],["view","","CAMERA"],["power","","CYCLE POWER"],["target","","LOCK TARGET"]]:
-		var labels := []
-		for key in pair.slice(0, 2):
-			if key == "": continue
-			var i := -1
-			for n in controls.ACTIONS.size():
-				if controls.ACTIONS[n][0] == key: i = n
-			var text: String = controls.label_for(controls.bindings[i][1]).trim_suffix("+").trim_suffix("−")
-			if not labels.has(text): labels.append(text)
-		rows.append([labels, pair[2]])
-	rows.append([["START"], "PAUSE / BACK"])
-	return rows
+	return Hints.pad_entries(controls)
 
 func action_pressed(action: String) -> void:
 	match action:
@@ -1087,6 +1077,7 @@ func open_core(foe: Dictionary) -> void:
 	fx.burst(foe.node.position, 12.0, Effects.BLOOM, true)
 	cue("boss", foe.node.position)
 	announce("Armor venting. The core is open. Fire!", 3.0)
+	core_opened.emit(foe)
 
 func close_core(foe: Dictionary) -> void:
 	foe.exposed = false
@@ -1094,6 +1085,7 @@ func close_core(foe: Dictionary) -> void:
 	foe.mode_t = 1.4
 	foe.step = 0
 	announce("Armor resealing. Brace for its next attack.", 2.6)
+	core_closed.emit(foe)
 
 func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	if foe.mode == "dying":
@@ -1111,6 +1103,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 		return
 	foe.hp = floor_hp
 	foe.exposed = false
+	core_closed.emit(foe)
 	clear_hostile_bolts()
 	hide_line(foe)
 	fx.burst(foe.node.position, 26.0, Effects.SOLAR, true)
@@ -1385,5 +1378,5 @@ func hud_data() -> Dictionary:
 		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,
 		"progress":progress, "pad":nav.device == "pad", "pad_note":pad_note if pad_note_t > 0.0 else "",
-		"pad_keys":pad_keys(), "damage":clampf(shake * 1.5,0.0,1.0),
+		"pad_keys":pad_keys(), "hints":Hints.labels(controls), "damage":clampf(shake * 1.5,0.0,1.0),
 		"boss_exposed":boss_exposed, "warning":warning, "waypoint":waypoint, "guide":guide}

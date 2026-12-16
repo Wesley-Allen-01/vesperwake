@@ -14,6 +14,12 @@ const INITIAL_DELAY = 0.42
 const REPEAT = 0.14
 const MOUSE_TRAVEL = 6.0   # pixels of real mouse movement before the mouse takes focus from the pad
 
+# The one mapping for menu input. feed() reads it, rebind capture cancels on the "pause" inputs, and
+# the on-screen prompts are labelled from it (gameplay/hints.gd). Change a row here and all three follow.
+static var keys := {"up":[KEY_UP], "down":[KEY_DOWN], "accept":[KEY_ENTER, KEY_KP_ENTER, KEY_SPACE], "pause":[KEY_ESCAPE]}
+static var pad := {"up":JOY_BUTTON_DPAD_UP, "down":JOY_BUTTON_DPAD_DOWN, "accept":JOY_BUTTON_A,
+	"cancel":JOY_BUTTON_B, "pause":JOY_BUTTON_START}
+
 var device := "kbm"        # last meaningful device, "pad" or "kbm"
 var travel := 0.0
 var _axes := {}            # pad id -> vertical stick value
@@ -63,22 +69,17 @@ func feed(event: InputEvent) -> String:
 		if not event.pressed or event.echo:
 			return ""
 		set_device("kbm")
-		match event.keycode:
-			KEY_UP: return "up"
-			KEY_DOWN: return "down"
-			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: return "accept"
-			KEY_ESCAPE: return "pause"
+		for command in keys:
+			if event.keycode in keys[command]:
+				return command
 		return ""
 	if event is InputEventJoypadButton:
 		if not event.pressed:
 			return ""
 		set_device("pad")
-		match event.button_index:
-			JOY_BUTTON_DPAD_UP: return "up"
-			JOY_BUTTON_DPAD_DOWN: return "down"
-			JOY_BUTTON_A: return "accept"
-			JOY_BUTTON_B: return "cancel"
-			JOY_BUTTON_START: return "pause"
+		for command in pad:
+			if event.button_index == pad[command]:
+				return command
 		return ""
 	if event is InputEventJoypadMotion:
 		return _stick_event(event)
