@@ -4,7 +4,11 @@ const STEMS := ["pad","air","bells","pulse","drums","bass","arp","strings","bras
 var score
 var cap_post: AudioEffectCapture
 var cap_pre: AudioEffectCapture
-var out := {"errors": [], "phases": {}, "loops": {}}
+var out := {"failures": [], "phases": {}, "loops": {}}
+
+func fail(msg: String) -> void:
+	out["failures"].append(msg)
+	push_error("AUDIO FIXTURE FAIL: " + msg)
 
 func _ready() -> void:
 	var cam := Camera3D.new(); add_child(cam)
@@ -142,9 +146,34 @@ func run() -> void:
 			last = pos
 		out["loops"][s] = {"wrapped": wrapped, "still_playing": p.playing}
 		p.stop()
+	check_results()
+	finish()
+
+# Explicit pass/fail checks over the collected measurements.
+func check_results() -> void:
+	if not out.get("music_ready", false): fail("score never became ready")
+	for m in out["missing"]: fail("missing stream: %s" % m)
+	for s in STEMS:
+		var l: Dictionary = out["loops"].get(s, {})
+		if not l.get("wrapped", false): fail("stem '%s' did not wrap" % s)
+		if not l.get("still_playing", false): fail("stem '%s' stopped after wrapping" % s)
+	for ph in out["phases"]:
+		var post: Dictionary = out["phases"][ph]["post_limiter"]
+		if int(post.get("frames", 0)) == 0: fail("phase '%s' captured no frames" % ph); continue
+		if int(post["nan"]) > 0: fail("phase '%s' has %d non-finite frames" % [ph, post["nan"]])
+		if int(post["clip_frames"]) > 0: fail("phase '%s' clips after the limiter (%d frames)" % [ph, post["clip_frames"]])
+		if float(post["peak"]) < 0.001: fail("phase '%s' is silent (peak %s)" % [ph, post["peak"]])
+
+func finish() -> void:
+	out["passed"] = out["failures"].is_empty()
 	var f := FileAccess.open("user://audio_report.json", FileAccess.WRITE)
+	if f == null:
+		push_error("AUDIO FIXTURE FAIL: cannot write report (error %d)" % FileAccess.get_open_error())
+		get_tree().quit(1)
+		return
 	f.store_string(JSON.stringify(out, "  "))
 	f.close()
 	print("REPORT_PATH ", ProjectSettings.globalize_path("user://audio_report.json"))
 	print("REPORT_JSON ", JSON.stringify(out))
-	get_tree().quit(0)
+	print("AUDIO PASS" if out["passed"] else "AUDIO FAIL: %s" % JSON.stringify(out["failures"]))
+	get_tree().quit(0 if out["passed"] else 1)
