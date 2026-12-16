@@ -1232,7 +1232,9 @@ func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	var origin: Vector3 = foe.node.position
 	fx.burst(origin, 6.0, Effects.SOLAR, true)
 	cue("kill", origin)
-	if target == foe: target = {}
+	if target == foe:
+		target = {}
+		locked = false
 	hide_line(foe)
 	if foe.line:
 		foe.line.queue_free()

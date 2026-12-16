@@ -72,5 +72,17 @@ func run() -> void:
 	check(forward + backward >= MIN_SAMPLES, "enough moving-target samples (%d)" % (forward + backward))
 	check(backward == 0 and forward > 0, "lead marker sits ahead of the target's motion on every sample")
 
+	# Killing the locked target must release the lock, so the next wave is not auto-locked.
+	game.action_pressed("target")
+	if not game.hud_data().locked: game.action_pressed("target")
+	check(game.hud_data().locked, "lock re-engaged before the wave is cleared")
+	for foe in game.enemies.duplicate():
+		game.hit(foe, 1000000.0, game.pilot.position)
+	check(game.enemies.is_empty(), "wave cleared")
+	check(not game.hud_data().locked, "lock releases when the locked target dies")
+	game.spawn_wave(2)
+	step(0.5)
+	check(not game.hud_data().locked, "next wave is not auto-locked")
+
 	game.free()
 	quit(1 if failures > 0 else 0)
