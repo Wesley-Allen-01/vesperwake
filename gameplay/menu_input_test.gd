@@ -4,6 +4,7 @@ extends Node
 # Never touches the owner's settings: main turns controls.persist off for this flag.
 # Part 1 drives MenuNav with a fake clock. Part 2 sends real input events into the running game.
 const MenuNav = preload("res://gameplay/menu_nav.gd")
+const Hints = preload("res://gameplay/hints.gd")
 var game
 var failures := 0
 var checks := 0
@@ -162,6 +163,16 @@ func unit() -> void:
 	nav.feed(click)
 	check(nav.device == "kbm", "a click returns to keyboard and mouse")
 
+# Every keycap label on a set of hint pages or entries, flattened.
+func _caps(entries: Array) -> Array:
+	var out := []
+	for item in entries:
+		if item.size() == 2 and item[0] is Array and item[1] is String:
+			out.append_array(item[0])
+		else:
+			out.append_array(_caps(item))
+	return out
+
 func send(event: InputEvent) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
@@ -250,6 +261,60 @@ func run() -> void:
 	send(key(KEY_ESCAPE))
 	await frames(2)
 	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] == fire_key and game.mode == "options", "rebind: Esc cancels the capture and keeps the binding")
+	game.controls.reset_controls()
+	game.mapping = false
+	game.set_mode("menu")
+
+	# Hints follow the live bindings. Fire moves to J, Evade to Z, and the aim keys leave the arrows.
+	var defaults: Dictionary = game.hud_data().hints
+	check(_caps(Hints.flight_pages("combat", defaults)).has("LMB") and _caps(Hints.card_entries(defaults)).has("SHIFT"), "hints: defaults show LMB and SHIFT")
+	game.controls.begin_rebind(12, [])
+	send(key(KEY_J))
+	game.controls.begin_rebind(14, [])
+	send(key(KEY_Z))
+	game.controls.begin_rebind(8, [])
+	send(key(KEY_H))
+	await frames(2)
+	var live: Dictionary = game.hud_data().hints
+	for phase in ["flight", "combat", "boss"]:
+		var caps := _caps(Hints.flight_pages(phase, live))
+		check(not caps.has("LMB") and not caps.has("SHIFT"), phase + " hints: the default Fire and Evade keys are gone")
+	check(_caps(Hints.flight_pages("combat", live)).has("J") and _caps(Hints.flight_pages("boss", live)).has("Z"), "hints: combat and boss pages show the rebound J and Z")
+	var card := _caps(Hints.card_entries(live))
+	check(card.has("J") and card.has("Z") and not card.has("LMB") and not card.has("SHIFT"), "hints: the pause controls card shows the rebound keys")
+	check(Hints.card_entries(live)[3][1] == "AIM  (OR H/RIGHT/UP/DOWN)", "hints: the aim text follows the aim keys (%s)" % Hints.card_entries(live)[3][1])
+	game.controls.begin_rebind(12, [])
+	send(joy_button(JOY_BUTTON_LEFT_SHOULDER))
+	await frames(2)
+	check(_caps(game.pad_keys()).has("LB"), "hints: the controller card shows the rebound button")
+	game.controls.reset_controls()
+	check(_caps(Hints.flight_pages("combat", game.hud_data().hints)).has("LMB"), "hints: Defaults restores LMB")
+
+	# Menu input, rebind cancel and prompts share one mapping. Move menu-back from Esc to Backspace and Start to Back.
+	var keys_before: Dictionary = MenuNav.keys.duplicate(true)
+	var pad_before: Dictionary = MenuNav.pad.duplicate(true)
+	MenuNav.keys["pause"] = [KEY_BACKSPACE]
+	MenuNav.pad["pause"] = JOY_BUTTON_BACK
+	var menu: Dictionary = game.hud_data().hints.menu
+	check(menu.back == "BACKSPACE" and menu.cancel_capture == "BACKSPACE", "mapping: prompts show the new back key (%s)" % [menu])
+	check(menu.pad_pause == "BACK" and menu.pad_cancel_capture == "BACK", "mapping: prompts show the new pad pause button")
+	check(Hints.nav_items(menu, false)[2][0] == ["BACKSPACE"] and Hints.rebind_prompt(menu, false).ends_with("BACKSPACE CANCELS"), "mapping: footer and rebind prompt follow it")
+	var nav = MenuNav.new()
+	check(nav.feed(key(KEY_BACKSPACE)) == "pause" and nav.feed(key(KEY_ESCAPE)) == "", "mapping: the menu acts on the new key and not the old one")
+	check(nav.feed(joy_button(JOY_BUTTON_BACK)) == "pause" and nav.feed(joy_button(JOY_BUTTON_START)) == "", "mapping: the menu acts on the new pad button")
+	game.controls.begin_rebind(12, [])
+	var fire_slot0: InputEvent = game.controls.bindings[12][0]
+	send(key(KEY_BACKSPACE))
+	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] == fire_slot0, "mapping: the new back key cancels a rebind")
+	game.controls.begin_rebind(12, [])
+	send(key(KEY_ESCAPE))
+	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] != fire_slot0, "mapping: the old back key is now an ordinary binding")
+	var fire_slot1: InputEvent = game.controls.bindings[12][1]
+	game.controls.begin_rebind(12, [])
+	send(joy_button(JOY_BUTTON_BACK))
+	check(game.controls.rebinding < 0 and game.controls.bindings[12][1] == fire_slot1, "mapping: the new pad button cancels a rebind")
+	MenuNav.keys = keys_before
+	MenuNav.pad = pad_before
 	game.controls.reset_controls()
 	game.mapping = false
 	game.set_mode("menu")
