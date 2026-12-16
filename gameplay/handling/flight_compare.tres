@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="FlightTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://gameplay/flight_tuning.gd" id="1_tuning"]
+
+; TEST PRESET ONLY: deliberately sluggish so --handling=compare is obviously different from v0.1. Not v0.2 tuning.
+[resource]
+script = ExtResource("1_tuning")
+max_speed = Vector3(40, 40, 70)
+cruise_speed = 40.0
+launch_speed = 52.0
+launch_ramp_time = 2.0
+accel = 40.0
+boost_accel = 200.0
+boost_speed = 186.0
+drift_accel = 81.0
+drift_boost_accel = 154.0
+drift_max_speed = 222.0
+turn_rate = Vector3(0.8, 0.9, 1.2)
+turn_smoothing = 14.0
+lock_pull = 1.9
+bank_from_steer = 0.34
+bank_from_strafe = 0.2
+bank_smoothing = 6.0
+throttle_base = 0.14
+throttle_speed_scale = 132.0
+throttle_smoothing = 5.0
+boost_min_energy = 0.14
+evade_cost = 0.24
+evade_impulse = 165.0
+evade_duration = 0.42
+engine_scale = Array[float]([1.0, 1.36, 0.9, 0.9])
+boost_drain = Array[float]([0.28, 0.16, 0.28, 0.28])
+energy_regen = Array[float]([0.16, 0.24, 0.16, 0.16])
+shield_regen = Array[float]([0.065, 0.065, 0.18, 0.065])
+fire_interval_scale = Array[float]([1.0, 1.0, 1.0, 0.72])
+damage_taken_scale = Array[float]([1.0, 1.0, 0.72, 1.0])

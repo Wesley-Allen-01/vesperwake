@@ -5,6 +5,9 @@ const Effects = preload("res://gameplay/effects.gd")
 const Smoke = preload("res://gameplay/smoke.gd")
 const MenuNav = preload("res://gameplay/menu_nav.gd")
 const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
+const Flight = preload("res://gameplay/flight.gd")
+const Power = preload("res://gameplay/power.gd")
+const DEFAULT_HANDLING = "v01"
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -23,7 +26,6 @@ const BOSS_HP = 2100.0
 const BOSS_FLOORS = [1400.0, 700.0, 0.0]
 const BOSS_CYCLES = [["lance","curtain"], ["lance","fan","curtain"], ["curtain","lance","fan","lance"]]
 const EXPOSURE = [7.5, 7.0, 6.5]
-const POWER = ["BAL", "ENG", "SHD", "WPN"]
 const DECK = AABB(Vector3(-25, -23, -36), Vector3(50, 18.5, 271))
 const CAPTURE = Input.MOUSE_MODE_CAPTURED
 const VISIBLE = Input.MOUSE_MODE_VISIBLE
@@ -55,23 +57,13 @@ var phase_time := 0.0
 var message := ""
 var message_time := 0.0
 var hull := 1.0
-var shield := 1.0
-var energy := 1.0
-var power := 0
 var cockpit := false
-var drift := false
 var evolved := false
-var boosting := false
-var velocity := Vector3.ZERO
-var angular := Vector3.ZERO
+var flight: Flight
 var mouse := Vector2.ZERO
 var aim := Vector3.FORWARD
-var throttle := 0.0
-var bank := 0.0
 var shake := 0.0
 var hurt := 0.0
-var dodge := 0.0
-var dodge_dir := Vector3.ZERO
 var fire_delay := 0.0
 var barrel := 1
 var kills := 0
@@ -108,8 +100,26 @@ var beacon_mat := StandardMaterial3D.new()
 var beam_mat := StandardMaterial3D.new()
 var line_mesh := BoxMesh.new()
 
+func handling_name() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--handling="):
+			return arg.trim_prefix("--handling=")
+	return DEFAULT_HANDLING
+
+func load_flight(name: String) -> Flight:
+	var tuning = load("res://gameplay/handling/flight_%s.tres" % name)
+	if not tuning is Flight.Tuning:
+		push_error("Unknown --handling=%s, using %s" % [name, DEFAULT_HANDLING])
+		name = DEFAULT_HANDLING
+		tuning = load("res://gameplay/handling/flight_%s.tres" % name)
+	print("HANDLING ", name)
+	var f := Flight.new(tuning)
+	f.boost_started.connect(func(): cue("boost"))
+	return f
+
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
+	flight = load_flight(handling_name())
 	rng.seed = 21037
 	world = component("res://art/world.gd")
 	models = component("res://art/models.gd")
@@ -477,28 +487,22 @@ func pad_keys() -> Array:
 func action_pressed(action: String) -> void:
 	match action:
 		"drift":
-			drift = not drift
-			announce("Inertial drift" if drift else "Flight assist engaged", 1.5)
+			flight.drift = not flight.drift
+			announce("Inertial drift" if flight.drift else "Flight assist engaged", 1.5)
 		"view":
 			cockpit = not cockpit
 			exterior.visible = not cockpit
 			cockpit_view.visible = cockpit
 		"power":
-			power = (power + 1) % POWER.size()
-			announce(["Balanced power","Engines prioritized","Shields prioritized","Weapons prioritized"][power], 1.4)
+			flight.cycle_power()
+			announce(Power.announcement(flight.power), 1.4)
 		"target":
 			locked = not locked and not enemies.is_empty()
 			if locked:
 				target = nearest_target(true)
 			announce("Tracking target" if locked else "Manual tracking", 1.3)
 		"dodge":
-			if energy > 0.24 and dodge <= 0.0:
-				var strafe := Input.get_axis("left","right")
-				var lift := Input.get_axis("down","up")
-				if absf(strafe) + absf(lift) < 0.15: strafe = 1.0
-				dodge_dir = pilot.basis * Vector3(strafe, lift, 0).normalized()
-				dodge = 0.42
-				energy -= 0.24
+			if flight.try_evade(Input.get_axis("left","right"), Input.get_axis("down","up"), pilot.basis):
 				cue("boost")
 
 func reset_scene() -> void:
@@ -523,24 +527,15 @@ func reset_scene() -> void:
 	cockpit = false
 	locked = false
 	evolved = false
-	drift = false
-	boosting = false
+	flight.reset()
 	hull = 1.0
-	shield = 1.0
-	energy = 1.0
-	throttle = 0.0
-	velocity = Vector3.ZERO
-	angular = Vector3.ZERO
 	aim = Vector3.FORWARD
 	shake = 0.0
 	hurt = 0.0
-	dodge = 0.0
-	bank = 0.0
 	message_time = 0.0
 	mission_time = 0.0
 	fire_delay = 0.0
 	next_wave = -1.0
-	power = 0
 	kills = 0
 	wave = 0
 	location_warning = 0.0
@@ -566,7 +561,7 @@ func enter_menu() -> void:
 func launch() -> void:
 	reset_scene()
 	change_phase("flight")
-	velocity = Vector3.FORWARD * 52.0
+	flight.launch()
 	for side in [-1, 1]:
 		var ally := new_ship("player")
 		ally.scale = Vector3.ONE * 0.79
@@ -597,9 +592,9 @@ func _process(dt: float) -> void:
 		if phase == "menu":
 			animate(exterior, 0.22, false)
 		if flying():
-			animate(exterior, throttle, evolved)
-			if cockpit: animate(cockpit_view, throttle, evolved)
-			for ally in wing: animate(ally, maxf(0.36, throttle), false)
+			animate(exterior, flight.throttle, evolved)
+			if cockpit: animate(cockpit_view, flight.throttle, evolved)
+			for ally in wing: animate(ally, maxf(0.36, flight.throttle), false)
 			for enemy in enemies: animate(enemy.node, 1.0 if enemy.exposed else 0.7, enemy.exposed)
 			pulse_beacon()
 		update_camera(dt)
@@ -613,11 +608,10 @@ func step(dt: float) -> void:
 	message_time = maxf(0.0, message_time - dt)
 	fire_delay -= dt
 	hurt = maxf(0.0, hurt - dt)
-	dodge = maxf(0.0, dodge - dt)
 	shake = move_toward(shake, 0.0, dt * 1.9)
 	fx.flashes = controls.settings.flashes
 	fx.step(dt)
-	move_player(dt)
+	fly(dt)
 	if not flying(): return
 	mission(dt)
 	update_squad(dt)
@@ -628,51 +622,22 @@ func step(dt: float) -> void:
 		shoot()
 	move_bolts(dt)
 
-func move_player(dt: float) -> void:
+func fly(dt: float) -> void:
+	var cmd := Flight.Command.new()
 	var pad := Input.get_vector("aim_l", "aim_r", "aim_u", "aim_d")
-	var steer: Vector2 = (pad * controls.settings.sensitivity + mouse).limit_length()
+	cmd.steer = (pad * controls.settings.sensitivity + mouse).limit_length()
 	mouse *= exp(-dt * 3.65)
-	var roll := Input.get_axis("roll_r", "roll_l")
-	var axes := pilot.basis
+	cmd.roll = Input.get_axis("roll_r", "roll_l")
 	if locked and not target.is_empty():
-		var look := axes.inverse() * pilot.position.direction_to(intercept(target))
-		var yaw := atan2(look.x, -look.z)
-		steer = (steer + Vector2(yaw, -asin(clampf(look.y,-1.0,1.0))) * 1.9).limit_length()
-	angular = angular.lerp(Vector3(-steer.y, -steer.x, roll), 1.0 - exp(-dt * 14.0))
-	axes = (axes * Basis.from_euler(angular * Vector3(1.45,1.68,2.25) * dt)).orthonormalized()
-	pilot.basis = axes
-	aim = -axes.z
-	var input := Vector3(Input.get_axis("left","right"), Input.get_axis("down","up"), Input.get_axis("ahead","back")).limit_length()
-	var engines := 1.36 if power == 1 else (1.0 if power == 0 else 0.9)
-	var boost_now := Input.is_action_pressed("boost") and energy > (0.0 if boosting else 0.14)
-	if boost_now and not boosting: cue("boost")
-	boosting = boost_now
-	if boosting:
-		energy = maxf(0.0, energy - dt * (0.16 if power == 1 else 0.28))
-		input.z = -1.0
-	else:
-		energy = minf(1.0, energy + dt * (0.24 if power == 1 else 0.16))
-	if hurt <= 0.0:
-		shield = minf(1.0, shield + dt * (0.18 if power == 2 else 0.065))
-	var cruise := 18.0 if phase == "flight" else 0.0
-	var desired := input * Vector3(64, 64, 99) * engines
-	if is_zero_approx(input.z):
-		desired.z = -cruise
-		if mission_time < 2.0:
-			desired.z = lerpf(-52.0,-cruise,mission_time / 2.0)
-	if boosting:
-		desired.z = -186.0 * engines
-	if drift:
-		velocity = (velocity + axes * input * dt * engines * (154.0 if boosting else 81.0)).limit_length(222.0 * engines)
-	else:
-		velocity = velocity.move_toward(axes * desired, dt * engines * (200.0 if boosting else 128.0))
-	var movement := velocity
-	if dodge > 0.0:
-		movement += dodge_dir * 165.0 * sin(PI * dodge / 0.42)
-	pilot.position += movement * dt
-	bank = lerpf(bank, steer.x * -0.34 - input.x * 0.2, 1.0 - exp(-dt * 6.0))
-	exterior.rotation.z = bank
-	throttle = lerpf(throttle, clampf(0.14 + velocity.length() / 132.0, 0.14, 1.0), 1.0 - exp(-dt * 5.0))
+		cmd.lock_point = intercept(target)
+	cmd.move = Vector3(Input.get_axis("left","right"), Input.get_axis("down","up"), Input.get_axis("ahead","back")).limit_length()
+	cmd.boost = Input.is_action_pressed("boost")
+	cmd.cruise = phase == "flight"
+	cmd.launch_time = mission_time
+	cmd.shield_regen = hurt <= 0.0
+	flight.step(pilot, cmd, dt)
+	aim = -pilot.basis.z
+	exterior.rotation.z = flight.bank
 	check_collisions()
 
 func check_collisions() -> void:
@@ -699,14 +664,14 @@ func check_collisions() -> void:
 			announce("Leaving the carrier’s signal range. Return to Angelus.", 2.8)
 			location_warning = mission_time + 6.0
 		var radial := pilot.position.normalized()
-		velocity -= radial * maxf(0.0, velocity.dot(radial) + 16.0)
+		flight.velocity -= radial * maxf(0.0, flight.velocity.dot(radial) + 16.0)
 		pilot.position = pilot.position.limit_length(5470.0)
 
 func bounce(normal: Vector3, depth: float) -> void:
 	pilot.position += normal * (depth + 0.05)
-	var closing := -velocity.dot(normal)
+	var closing := -flight.velocity.dot(normal)
 	if closing > 0.0:
-		velocity += normal * closing * 1.3
+		flight.velocity += normal * closing * 1.3
 		if closing > 18.0: damage(minf(0.38, closing * 0.003))
 
 func mission(dt: float) -> void:
@@ -719,7 +684,7 @@ func mission(dt: float) -> void:
 			shard.queue_free()
 			shard = null
 			evolved = true
-			shield = 1.0
+			flight.shield = 1.0
 			hull = minf(1.0, hull + 0.34)
 			shake = 0.18
 			cue("evolve")
@@ -885,7 +850,7 @@ func look_basis(direction: Vector3) -> Basis:
 
 func lead_point(origin: Vector3, speed: float) -> Vector3:
 	var travel := minf(1.3, origin.distance_to(pilot.position) / speed)
-	return pilot.position + velocity * travel * 0.75
+	return pilot.position + flight.velocity * travel * 0.75
 
 func set_line(foe: Dictionary, from: Vector3, dir: Vector3, length: float, frozen: bool) -> void:
 	var node: MeshInstance3D = foe.line
@@ -941,7 +906,7 @@ func update_enemies(dt: float) -> void:
 		var chase := smoothstep(240.0, 480.0, separation)
 		var speed_limit := lerpf(34.0 if boss else 68.0, 265.0, chase)
 		var tracking := lerpf(0.04 if boss else 0.17, 0.92, chase)
-		var wanted := ((dest - node.position) * 0.72 + velocity * tracking).limit_length(speed_limit)
+		var wanted := ((dest - node.position) * 0.72 + flight.velocity * tracking).limit_length(speed_limit)
 		if not boss:
 			# Fighters break away when the player's guns settle on them.
 			foe.react -= dt
@@ -1198,7 +1163,7 @@ func intercept(foe: Dictionary) -> Vector3:
 	return foe.node.position + v * minf(travel, 2.0)
 
 func shoot() -> void:
-	fire_delay = (0.105 if evolved else 0.13) * (0.72 if power == 3 else 1.0)
+	fire_delay = (0.105 if evolved else 0.13) * flight.tuning.fire_interval_scale[flight.power]
 	var destination := pilot.position + aim * 180.0
 	if not target.is_empty():
 		var lead := intercept(target)
@@ -1280,16 +1245,16 @@ func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
 
 func damage(amount: float) -> void:
 	if not flying() or ending > 0.0: return
-	if dodge > 0.0:
+	if flight.dodge > 0.0:
 		stats.dodged += 1
 		return
 	stats.hits += 1
 	hurt = 3.4
 	shake = 0.58
 	cue("damage")
-	if power == 2: amount *= 0.72
-	var absorbed := minf(shield, amount)
-	shield -= absorbed
+	amount *= flight.tuning.damage_taken_scale[flight.power]
+	var absorbed := minf(flight.shield, amount)
+	flight.shield -= absorbed
 	hull = maxf(0.0, hull - (amount - absorbed))
 	if hull <= 0.0: finish(false)
 
@@ -1304,7 +1269,7 @@ func finish(won: bool) -> void:
 	change_phase("victory" if won else "defeat")
 
 func update_camera(dt: float) -> void:
-	speed_blur.visible = controls.settings.blur and boosting and flying()
+	speed_blur.visible = controls.settings.blur and flight.boosting and flying()
 	if phase == "menu":
 		var angle := 0.42 + 0.13 * sin(clock * 0.17)
 		pilot.position = Vector3(4.4, 0.18 + sin(clock * 0.57) * 0.15, -0.5)
@@ -1313,13 +1278,13 @@ func update_camera(dt: float) -> void:
 		return
 	var offset := Vector3(0, 1.0, -1.2) if cockpit else Vector3(0.0, 3.47, 14.4)
 	var pitch := 0.0 if cockpit else -0.047
-	var blur: bool = controls.settings.blur and boosting and flying()
+	var blur: bool = controls.settings.blur and flight.boosting and flying()
 	var desired_fov := 66.0 if cockpit else 61.0
 	if blur: desired_fov += 8.0
 	camera.fov = lerpf(camera.fov, desired_fov, 1.0 - exp(-dt * 5.5))
 	var shake_factor := shake if controls.settings.shake else 0.0
 	offset += Vector3(sin(clock * 85.0),cos(clock * 68.0),0) * shake_factor * (0.08 if cockpit else 0.26)
-	var roll := bank * (0.22 if cockpit else 0.085)
+	var roll := flight.bank * (0.22 if cockpit else 0.085)
 	camera.transform = pilot.transform * Transform3D(Basis.from_euler(Vector3(pitch,0,roll)),offset)
 
 func screen_point(world_pos: Vector3) -> Vector2:
@@ -1396,8 +1361,8 @@ func hud_data() -> Dictionary:
 			if foe.mode == "tele":
 				warning = attack_label(foe.attack) if foe.mode_t > 0.4 else "FIRING. Move now!"
 	return {"mode":mode, "phase":phase, "time":clock, "mission_time":mission_time,
-		"hull":hull, "shield":shield, "energy":energy, "boss_hp":boss_hp, "speed":velocity.length(),
-		"power":POWER[power], "drift":drift, "cockpit":cockpit, "evolved":evolved, "boosting":boosting,
+		"hull":hull, "shield":flight.shield, "energy":flight.energy, "boss_hp":boss_hp, "speed":flight.velocity.length(),
+		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
 		"objective":objective, "message":message, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
 		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,

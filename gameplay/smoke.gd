@@ -3,6 +3,7 @@ extends RefCounted
 # A deterministic pilot. It plays the live game through its inputs and menus:
 # the survey, three waves, the armored boss, defeat by standing still, retry and replay.
 # Pass -- --smoke-test [--capture-dir=/absolute/path] or -- --benchmark.
+const Power = preload("res://gameplay/power.gd")
 const DT = 1.0 / 60.0
 const HELD = ["ahead","back","left","right","up","down","aim_l","aim_r","aim_u","aim_d","fire","boost","roll_l","roll_r"]
 # Real seconds a capture waits so fading panels (title, settings, HUD) are fully in.
@@ -66,7 +67,7 @@ func check(ok: bool, item: String) -> void:
 
 func hold(label: String) -> void:
 	print("SMOKE state  ", label, "  t=", snappedf(game.mission_time,0.01), "  hull=", snappedf(game.hull,0.01),
-		"  shield=", snappedf(game.shield,0.01), "  kills=", game.kills)
+		"  shield=", snappedf(game.flight.shield,0.01), "  kills=", game.kills)
 	if capture_dir.is_empty(): return
 	pending = label
 	wait = 5
@@ -177,7 +178,7 @@ func run_stage() -> void:
 				game.action_pressed("drift")
 				game.action_pressed("power")
 				game.action_pressed("dodge")
-				check(game.drift and game.power == 1 and game.dodge > 0.0, "drift, power, evade")
+				check(game.flight.drift and game.flight.power == Power.Mode.ENGINES and game.flight.dodge > 0.0, "drift, power, evade")
 				game.action_pressed("drift")
 				game.back()
 				check(game.mode == "paused", "pause")
@@ -274,7 +275,7 @@ func run_stage() -> void:
 			go("idle", "idle")
 		"idle":
 			if stage_ticks % 600 == 0:
-				print("SMOKE idle t=", snappedf(game.mission_time,1.0), " phase=", game.phase, " hull=", snappedf(game.hull,0.01), " shield=", snappedf(game.shield,0.01), " enemies=", game.enemies.size(), " leg=", game.leg, " autos=", game.stats.auto_scans, " fired=", game.stats.fired, " hits=", game.stats.hits, " vel=", game.velocity.length(), " hp=", game.enemies.map(func(e): return snappedf(e.hp,0.1)))
+				print("SMOKE idle t=", snappedf(game.mission_time,1.0), " phase=", game.phase, " hull=", snappedf(game.hull,0.01), " shield=", snappedf(game.flight.shield,0.01), " enemies=", game.enemies.size(), " leg=", game.leg, " autos=", game.stats.auto_scans, " fired=", game.stats.fired, " hits=", game.stats.hits, " vel=", game.flight.velocity.length(), " hp=", game.enemies.map(func(e): return snappedf(e.hp,0.1)))
 			if game.mode == "defeat":
 				check(game.hull == 0.0 and game.kills == 0, "defeat for a pilot who never acts")
 				check(game.stats.auto_scans >= 1 and game.stats.guided >= 1, "stalled pilot is guided then carried to the gate")
@@ -333,11 +334,11 @@ func fly_to(spot: Vector3) -> void:
 	var error := steer_at(spot)
 	if error < 0.6 and dist > 150.0:
 		press("ahead")
-		if dist > 500.0 and game.energy > 0.6 and error < 0.2:
+		if dist > 500.0 and game.flight.energy > 0.6 and error < 0.2:
 			press("boost")
 
-func want_power(wanted: int) -> void:
-	if game.power != wanted:
+func want_power(wanted: Power.Mode) -> void:
+	if game.flight.power != wanted:
 		game.action_pressed("power")
 
 func fight() -> void:
@@ -346,7 +347,7 @@ func fight() -> void:
 			game.action_pressed("target")
 		press("fire")
 		return
-	want_power(3)
+	want_power(Power.Mode.WEAPONS)
 	var foe: Dictionary = game.target if not game.target.is_empty() else game.nearest_target(true)
 	if foe.is_empty():
 		return
@@ -369,7 +370,7 @@ func fight_boss() -> void:
 		if foe.boss: boss = foe
 	if boss.is_empty():
 		return
-	want_power(3 if boss.exposed else 2)
+	want_power(Power.Mode.WEAPONS if boss.exposed else Power.Mode.SHIELDS)
 	var open: bool = boss.exposed
 	var error := steer_at(game.intercept(boss) if open else boss.node.position)
 	var dist: float = boss.node.position.distance_to(game.pilot.position)
@@ -389,7 +390,7 @@ func evade() -> void:
 	for bolt in game.bolts:
 		if not bolt.hostile or bolt.life <= 0.0: continue
 		var rel: Vector3 = bolt.node.position - pos
-		var vel: Vector3 = bolt.v - game.velocity
+		var vel: Vector3 = bolt.v - game.flight.velocity
 		var speed2 := vel.length_squared()
 		if speed2 < 1.0: continue
 		var t := -rel.dot(vel) / speed2
@@ -402,7 +403,7 @@ func evade() -> void:
 		if t < 0.28 and d < 5.0: urgent = true
 	if not push.is_zero_approx():
 		strafe(push.normalized())
-	if urgent and profile == "expert" and game.energy > 0.3 and game.dodge <= 0.0:
+	if urgent and profile == "expert" and game.flight.energy > 0.3 and game.flight.dodge <= 0.0:
 		game.action_pressed("dodge")
 
 func done() -> void:
