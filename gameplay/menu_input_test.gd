@@ -245,6 +245,11 @@ func run() -> void:
 	send(joy_button(JOY_BUTTON_START))
 	await frames(2)
 	check(game.controls.rebinding < 0 and game.mode == "options" and game.mapping, "rebind: Start cancels the capture and stays on the panel")
+	var fire_key: InputEvent = game.controls.bindings[12][0]
+	game.controls.begin_rebind(12, [])
+	send(key(KEY_ESCAPE))
+	await frames(2)
+	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] == fire_key and game.mode == "options", "rebind: Esc cancels the capture and keeps the binding")
 	game.controls.reset_controls()
 	game.mapping = false
 	game.set_mode("menu")
