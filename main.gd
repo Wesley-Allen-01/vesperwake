@@ -38,6 +38,16 @@ const BOSS_FLOORS = [1400.0, 700.0, 0.0]
 const BOSS_CYCLES = [["lance","curtain"], ["lance","fan","curtain"], ["curtain","lance","fan","lance"]]
 const EXPOSURE = [7.5, 7.0, 6.5]
 const DECK = AABB(Vector3(-25, -23, -36), Vector3(50, 18.5, 271))
+const RNG_SEED = 21037
+# Per-run state and its starting value. reset_scene() applies every row, so a fresh run never inherits the last one.
+const RUN_DEFAULTS = {
+	"cockpit":false, "evolved":false, "hull":1.0, "aim":Vector3.FORWARD, "mouse":Vector2.ZERO,
+	"shake":0.0, "hurt":0.0, "message":"", "message_time":0.0, "mission_time":0.0,
+	"fire_delay":0.0, "barrel":1, "shard_time":0.0, "next_wave":-1.0, "kills":0, "wave":0,
+	"location_warning":0.0, "ally_delay":1.0, "leg":0, "leg_time":0.0, "leg_start":1.0, "scan":0.0,
+	"guide":false, "guide_note":0.0, "briefed":false, "gate_timer":-1.0, "ending":0.0,
+	"stats":{"telegraphs":0, "dodged":0, "exposures":0, "ruptures":0, "deflected":0, "auto_scans":0, "guided":0, "fired":0, "hits":0},
+}
 const CAPTURE = Input.MOUSE_MODE_CAPTURED
 const VISIBLE = Input.MOUSE_MODE_VISIBLE
 
@@ -131,7 +141,7 @@ func load_flight(name: String) -> Flight:
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	flight = load_flight(handling_name())
-	rng.seed = 21037
+	rng.seed = RNG_SEED
 	world = component("res://art/world.gd")
 	models = component("res://art/models.gd")
 	if world:
@@ -529,33 +539,16 @@ func reset_scene() -> void:
 	exterior.rotation = Vector3.ZERO
 	exterior.visible = true
 	cockpit_view.visible = false
-	cockpit = false
 	locked = false
-	evolved = false
 	flight.reset()
-	hull = 1.0
-	aim = Vector3.FORWARD
-	shake = 0.0
-	hurt = 0.0
-	message = ""
-	message_time = 0.0
-	mission_time = 0.0
-	fire_delay = 0.0
-	next_wave = -1.0
-	kills = 0
-	wave = 0
-	location_warning = 0.0
-	ally_delay = 1.0
-	leg = 0
-	leg_time = 0.0
-	leg_start = 1.0
-	scan = 0.0
-	guide = false
-	guide_note = 0.0
-	briefed = false
-	gate_timer = -1.0
-	ending = 0.0
-	stats = {"telegraphs":0, "dodged":0, "exposures":0, "ruptures":0, "deflected":0, "auto_scans":0, "guided":0, "fired":0, "hits":0}
+	# A run's state is rebuilt from RUN_DEFAULTS, so a new per-run field only needs a row there.
+	for field in RUN_DEFAULTS:
+		var value = RUN_DEFAULTS[field]
+		set(field, value.duplicate(true) if value is Dictionary or value is Array else value)
+	rng.seed = RNG_SEED
+	if models:
+		models.reset_ship(exterior, evolved)
+		models.reset_ship(cockpit_view, evolved)
 	beacon.visible = false
 	camera.fov = 63.0
 

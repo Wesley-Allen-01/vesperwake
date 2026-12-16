@@ -378,8 +378,11 @@ func run_stage() -> void:
 			game.hud._drift_t = 99.0
 			game.hud._evo_t = 99.0
 			game.hud._cam_t = 99.0
+			check(game.evolved and art_evolution(game.exterior) > 0.0, "the finished run left the ship evolving")
 			game.choose(0)
 			check(game.mode == "flight" and not game.evolved and game.kills == 0 and game.leg == 0 and game.stats.telegraphs == 0, "replay reset")
+			check(art_evolution(game.exterior) == 0.0 and art_evolution(game.cockpit_view) == 0.0, "replay opens with unevolved ship art")
+			check(game.barrel == 1 and game.rng.state == fresh_rng_state(), "replay starts weapons and rng from their seed")
 			check(game.hud._msg == "Kestrel flight, clear to launch." and game.hud._msg_age < 0.5, "launch line shows again after a replay")
 			check(game.hud._drift_t >= 99.0 and game.hud._evo_t >= 99.0 and game.hud._cam_t >= 99.0, "restart plays no toggle pulse")
 			go(Stage.IDLE)
@@ -394,15 +397,24 @@ func run_stage() -> void:
 		Stage.RETRY:
 			game.choose(0)
 			check(game.mode == "flight" and game.hull == 1.0 and game.enemies.is_empty() and game.leg == 0 and not game.guide, "retry")
+			check(game.message != "", "the retried run has a launch message")
 			game.back()
 			game.choose(3)
-			check(game.mode == "menu", "return to title")
+			check(game.mode == "menu" and game.message == "" and game.message_time == 0.0, "return to title clears the last message")
 			done()
 		_:
 			check(false, "pilot stage has no handler: " + str(stage))
 			done()
 
 # -- pilot --------------------------------------------------------------
+
+func art_evolution(ship: Node3D) -> float:
+	return float(ship.get_meta("vesper_art").get("ev", 0.0))
+
+func fresh_rng_state() -> int:
+	var probe := RandomNumberGenerator.new()
+	probe.seed = game.RNG_SEED
+	return probe.state
 
 func press(action: String, strength := 1.0) -> void:
 	if strength > 0.01:

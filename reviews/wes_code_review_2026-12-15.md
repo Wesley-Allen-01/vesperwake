@@ -62,7 +62,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-002 | `hud_data()` is a 35-key Dictionary read through defaulting accessors, and its keys have drifted | high | Confirmed | IT, SO | main.gd:1261 | open | #18 |
 | WCR-003 | The HUD finds new messages by comparing strings, so a repeated message is never shown | high | Confirmed | IE, SV | ui/hud.gd:178 | fixed (PR #24) | #11 |
 | WCR-004 | `locked` outlives its target, so the next wave is auto-locked | high | Confirmed | IS | main.gd:557 | fixed (PR #30) | #8 |
-| WCR-005 | `reset_scene()` clears fields by hand and misses ship-art evolution state | high | Confirmed | IS | main.gd:441 | open | #9 |
+| WCR-005 | `reset_scene()` clears fields by hand and misses ship-art evolution state | high | Confirmed | IS | main.gd:441 | fixed (PR #PRNUM) | #9 |
 | WCR-006 | Flight and pause hints hard-code default bindings | high | Confirmed | SS | ui/hud.gd:1352 | fixed (PR #25) | #10 |
 | WCR-007 | The audio fixture's expected stream count is a separate constant and is wrong (37 vs 33) | high | Confirmed | SS | tests/audio/fixture/main.gd:84 | fixed (PR #27) | #7 |
 | WCR-008 | The HUD reads the boolean motion-blur setting as a float, so speedlines ignore it | high | Confirmed | SO | ui/hud.gd:828 | fixed (PR #23) | #6 |
@@ -117,7 +117,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-057 | Wave pacing and symbiosis are checked only at boss entry | medium | Confirmed | CT | main.gd:643 | open | #20 |
 | WCR-058 | Fighter attacks and evasion lack behavior-level tests | medium | Confirmed | CT | main.gd:900 | open | #13 |
 | WCR-059 | Boss tests count milestones but not individual attack and armor rules | medium | Confirmed | CT | main.gd:1047 | open | #13 |
-| WCR-060 | Retry and replay are checked before stale state can show | medium | Confirmed | CT | main.gd:441 | open | #9 |
+| WCR-060 | Retry and replay are checked before stale state can show | medium | Confirmed | CT | main.gd:441 | fixed (PR #PRNUM) | #9 |
 | WCR-061 | Unknown or alternate smoke pilot profiles pass on either outcome | medium | Confirmed | CT, SE | gameplay/smoke.gd:149 | fixed (PR #26) | #12 |
 | WCR-062 | HUD projection and layout have no geometric or visual assertions | medium | Confirmed | CT | ui/hud.gd:974 | open | #18 |
 | WCR-063 | Camera and accessibility settings lack observable tests | medium | Confirmed | CT | main.gd:1237 | open | #21 |
@@ -249,7 +249,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-005: `reset_scene()` clears fields by hand and misses ship-art evolution state
 
-- Status: open
+- Status: fixed (PR #PRNUM)
 - Issue: #9
 - Severity: high
 - Confidence: Confirmed (the art `ev` carry-over); Likely (the other fields)
@@ -1189,7 +1189,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-060: Retry and replay are checked before stale state can show
 
-- Status: open
+- Status: fixed (PR #PRNUM)
 - Issue: #9
 - Severity: medium
 - Confidence: Confirmed
