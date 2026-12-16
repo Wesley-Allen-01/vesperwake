@@ -449,15 +449,16 @@ func _keycap(pos: Vector2, label: String, h: float, col: Color, a: float, draw :
 	return w
 
 
-func _hint_item(pos: Vector2, keys: Array, label: String, a: float, draw := true) -> float:
-	var h := 17.0 * _u
+func _hint_item(pos: Vector2, keys: Array, label: String, a: float, draw := true, scale := 1.0, tint := ICE) -> float:
+	var h := 17.0 * _u * scale
 	var x := pos.x
 	for k in keys:
-		x += _keycap(Vector2(x, pos.y), String(k), h, ICE, a, draw) + 3.0 * _u
+		x += _keycap(Vector2(x, pos.y), String(k), h, tint, a, draw) + 3.0 * _u
 	x += 5.0 * _u
-	var lw := _tw(_mono, label, _fs(9.5), 0.14)
+	var lw := _tw(_mono, label, _fs(9.5 * scale), 0.14)
 	if draw:
-		_micro(label, Vector2(x, pos.y + (h - _mono.get_height(_fs(9.5))) * 0.5), 9.5, _col(DIM, a * 1.15), 0.14)
+		_micro(label, Vector2(x, pos.y + (h - _mono.get_height(_fs(9.5 * scale))) * 0.5), 9.5 * scale,
+			_col(ICE if scale > 1.0 else DIM, a * 1.15), 0.14)
 	return x + lw - pos.x
 
 
@@ -546,11 +547,23 @@ func _brand_small(x: float, y: float, a: float) -> void:
 
 
 func _nav_hints(x: float, y: float, a: float, ml: float) -> void:
-	var items := [[["^", "v"], "SELECT"], [["ENTER"], "ACCEPT"], [["ESC"], "BACK"]]
-	var xx := x
-	for it in items:
-		xx += _hint_item(Vector2(xx, y), it[0], it[1], a) + 26.0 * _u
-	_micro("MOUSE  CLICK    PAD  D-PAD  A  B", Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
+	var note := String(_d.get("pad_note", ""))
+	if _b("pad"):
+		# Controller prompts are large and tinted so they read first when a pad is in use.
+		var items := [[["LS", "D-PAD"], "SELECT", ICE], [["A"], "ACCEPT", TURQ], [["B"], "BACK", CORAL_HOT], [["START"], "PAUSE", ICE]]
+		var yy := y - 7.0 * _u
+		var xx := x
+		for it in items:
+			xx += _hint_item(Vector2(xx, yy), it[0], it[1], a, true, 1.5, it[2]) + 30.0 * _u
+		_micro("KEYBOARD  ENTER  ESC    MOUSE  CLICK", Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
+	else:
+		var items := [[["^", "v"], "SELECT"], [["ENTER"], "ACCEPT"], [["ESC"], "BACK"]]
+		var xx := x
+		for it in items:
+			xx += _hint_item(Vector2(xx, y), it[0], it[1], a) + 26.0 * _u
+		_micro("MOUSE  CLICK    PAD  D-PAD  A  B", Vector2(_w - ml, y + 3.0 * _u), 9.0, _col(DIM, 0.8 * a), 0.18, 2)
+	if not note.is_empty():
+		_micro(note, Vector2(x, y - 26.0 * _u), 10.0, _col(CORAL_HOT, a * (0.7 + 0.3 * sin(_t * 6.0))), 0.28)
 
 
 # ---------------------------------------------------------------- list widget
@@ -687,10 +700,10 @@ func _draw_options(a: float) -> void:
 	_c.draw_line(Vector2(ml, oy + 162.0 * u), Vector2(ml + 40.0 * u, oy + 162.0 * u), _col(CORAL, a), 2.0 * u, true)
 	if _b("rebinding"):
 		var bl := 0.6 + 0.4 * sin(_t * 7.0)
-		_micro("AWAITING INPUT  //  PRESS A KEY OR BUTTON  //  ESC CANCELS", Vector2(ml, oy + 172.0 * u), 9.5,
+		_micro("AWAITING INPUT  //  PRESS ANY KEY OR BUTTON  //  " + ("START CANCELS" if _b("pad") else "ESC CANCELS"), Vector2(ml, oy + 172.0 * u), 9.5,
 			_col(CORAL_HOT, a * bl), 0.18)
 	else:
-		_micro("SELECT A ROW  //  ENTER TO CHANGE", Vector2(ml, oy + 172.0 * u), 9.5, _col(DIM, a), 0.18)
+		_micro("SELECT A ROW  //  " + ("A TO CHANGE  //  B BACK" if _b("pad") else "ENTER TO CHANGE"), Vector2(ml, oy + 172.0 * u), 9.5, _col(DIM, a), 0.18)
 	_draw_list(ml, oy + 214.0 * u, _h - 96.0 * u, row_w, a, true, t, CORAL)
 	_nav_hints(ml, _h - 26.0 * u - 34.0 * u, a, ml)
 
@@ -703,8 +716,12 @@ func _controls_card(x: float, y: float, w: float, a: float) -> void:
 		[["SHIFT"], "DODGE"], [["F"], "TOGGLE DRIFT"], [["V"], "CAMERA"],
 		[["R"], "CYCLE POWER"], [["TAB"], "LOCK TARGET"], [["ESC"], "PAUSE / BACK"],
 	]
-	_micro("FLIGHT CONTROLS", Vector2(x, y - 22.0 * u), 9.5, _col(CORAL_HOT, 0.9 * a), 0.3)
-	_line_fade(Vector2(x + 140.0 * u, y - 17.0 * u), Vector2(x + w, y - 17.0 * u), _col(CYAN, 0.35 * a), 1.0)
+	if _b("pad"):
+		var pk: Array = _d.get("pad_keys", [])
+		if not pk.is_empty():
+			entries = pk
+	_micro("FLIGHT CONTROLS" + ("  //  CONTROLLER" if _b("pad") else ""), Vector2(x, y - 22.0 * u), 9.5, _col(CORAL_HOT, 0.9 * a), 0.3)
+	_line_fade(Vector2(x + (250.0 if _b("pad") else 140.0) * u, y - 17.0 * u), Vector2(x + w, y - 17.0 * u), _col(CYAN, 0.35 * a), 1.0)
 	var cw := w / 3.0
 	for i in entries.size():
 		var cx := x + (i % 3) * cw
@@ -734,7 +751,7 @@ func _draw_pause(a: float) -> void:
 	var st := "MISSION  %s   //   HULL %d%%   //   HOSTILES %d/%d   //   T+ %s" % [
 		_s("mission", "FIRST LIGHT"), roundi(_f("hull", 1.0) * 100.0), int(_d.get("kills", 0)), int(_d.get("total", 0)), _fmt_time(_f("mission_time"))]
 	_micro(st, Vector2(ml, oy + 178.0 * u), 9.5, _col(DIM, 1.1 * a), 0.16)
-	var card_h := 4.0 * 27.0 * u
+	var card_h := (5.0 if _b("pad") else 4.0) * 27.0 * u
 	var card_y := _h - 76.0 * u - card_h
 	_draw_list(ml, oy + 212.0 * u, maxf(oy + 212.0 * u + 42.0 * u, card_y - 36.0 * u), row_w, a, false, t, CORAL)
 	_controls_card(ml, card_y, minf(_w - ml * 2.0, 1020.0 * u), a * _ease(clampf((t - 0.3) / 0.5, 0.0, 1.0)))

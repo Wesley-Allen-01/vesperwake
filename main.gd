@@ -3,6 +3,8 @@ extends Node3D
 const Controls = preload("res://gameplay/controls.gd")
 const Effects = preload("res://gameplay/effects.gd")
 const Smoke = preload("res://gameplay/smoke.gd")
+const MenuNav = preload("res://gameplay/menu_nav.gd")
+const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -27,6 +29,9 @@ const CAPTURE = Input.MOUSE_MODE_CAPTURED
 const VISIBLE = Input.MOUSE_MODE_VISIBLE
 
 var controls := Controls.new()
+var nav := MenuNav.new()
+var pad_note := ""
+var pad_note_t := 0.0
 var fx := Effects.new()
 var speed_blur := ColorRect.new()
 var camera := Camera3D.new()
@@ -160,7 +165,19 @@ func _ready() -> void:
 	if score:
 		add_child(score)
 	enter_menu()
-	if OS.get_cmdline_user_args().has("--smoke-test") or OS.get_cmdline_user_args().has("--benchmark"):
+	var args := OS.get_cmdline_user_args()
+	if args.has("--smoke-test") or args.has("--benchmark") or args.has("--menu-input-test"):
+		controls.persist = false
+	nav.device = "pad" if not Input.get_connected_joypads().is_empty() else "kbm"
+	last_input_pad = nav.device == "pad"
+	Input.joy_connection_changed.connect(on_pad_changed)
+	if args.has("--menu-input-test"):
+		autopause = false
+		var tester := MenuInputTest.new()
+		add_child(tester)
+		tester.start(self)
+		return
+	if args.has("--smoke-test") or args.has("--benchmark"):
 		autopause = false
 		smoke = Smoke.new()
 		smoke.start(self)
@@ -271,9 +288,15 @@ func menu_items() -> Array:
 	return []
 
 func set_mode(next: String) -> void:
+	var was_flying := flying()
 	mode = next
 	selected = 0
 	mouse = Vector2.ZERO
+	nav.reset_stick()
+	if was_flying != flying():
+		# Buttons still held across the switch must not act in the other context.
+		for action in ["fire","boost","dodge","drift","view","power","target"]:
+			Input.action_release(action)
 	Input.mouse_mode = CAPTURE if flying() and not smoke else VISIBLE
 	var paused := mode == "paused" or (mode == "options" and options_from == "paused")
 	if world and paused != world_paused:
@@ -288,6 +311,9 @@ func change_phase(next: String) -> void:
 		score.set_phase(next)
 
 func hover(index: int) -> void:
+	# Hover only follows a mouse that really moved, so pad-time jitter cannot steal the focus.
+	if nav.device != "kbm":
+		return
 	if controls.rebinding < 0 and index >= 0 and index < menu_items().size():
 		selected = index
 
@@ -320,7 +346,7 @@ func choose(index: int) -> void:
 					controls.page = (controls.page + 1) % ceili(float(controls.ACTIONS.size()) / controls.PAGE)
 					selected = 0
 				else:
-					controls.rebinding = controls.page * controls.PAGE + index
+					controls.begin_rebind(controls.page * controls.PAGE + index)
 				return
 			if index == 0:
 				mapping = true
@@ -357,6 +383,8 @@ func back() -> void:
 		enter_menu()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		nav.reset_stick()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and autopause and flying():
 		set_mode("paused")
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -372,44 +400,79 @@ func quit_game(code := 0) -> void:
 	get_tree().quit(code)
 
 func _input(event: InputEvent) -> void:
+	var command := nav.feed(event)
+	last_input_pad = nav.device == "pad"
 	if controls.rebinding >= 0:
+		# Capture has priority over menu navigation, so A, B and the sticks can be bound.
 		if controls.capture(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion:
 		if flying() and not smoke:
 			mouse = (mouse + event.screen_relative * 0.005 * controls.settings.sensitivity).limit_length()
-			last_input_pad = false
 		return
-	if not event.is_pressed() or event.is_echo():
-		return
-	if event is InputEventJoypadButton:
-		last_input_pad = true
-	elif event is InputEventKey or event is InputEventMouseButton:
-		last_input_pad = false
-	if (event is InputEventKey and event.keycode == KEY_ESCAPE) or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START):
-		back()
-		get_viewport().set_input_as_handled()
-		return
-	if not flying():
-		var count := menu_items().size()
-		if count == 0: return
-		var up := event.is_action_pressed("ui_up")
-		var down := event.is_action_pressed("ui_down")
-		if up or down:
-			selected = posmod(selected + (1 if down else -1), count)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("ui_accept"):
-			choose(selected)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("ui_cancel"):
+	if flying():
+		if command == "pause":
 			back()
 			get_viewport().set_input_as_handled()
+		elif event.is_pressed() and not event.is_echo():
+			for action in ["drift","view","power","target","dodge"]:
+				if event.is_action_pressed(action):
+					action_pressed(action)
+					break
 		return
-	for action in ["drift","view","power","target","dodge"]:
-		if event.is_action_pressed(action):
-			action_pressed(action)
-			break
+	if command != "":
+		menu_command(command)
+		get_viewport().set_input_as_handled()
+	elif event.is_pressed() and not event.is_echo() and not (event is InputEventMouseButton):
+		get_viewport().set_input_as_handled()
+
+# One menu command from keyboard, pad or stick repeat. Controllers and keys share this path.
+func menu_command(command: String) -> void:
+	var count := menu_items().size()
+	match command:
+		"up", "down":
+			if count > 0:
+				selected = posmod(selected + (1 if command == "down" else -1), count)
+		"accept":
+			choose(selected)
+		"cancel", "pause":
+			back()
+
+func on_pad_changed(id: int, connected: bool) -> void:
+	nav.forget_pad(id)
+	var remaining := Input.get_connected_joypads().filter(func(j): return j != id or connected)
+	if connected:
+		nav.set_device("pad")
+		last_input_pad = true
+		pad_note = "CONTROLLER CONNECTED"
+	else:
+		pad_note = "CONTROLLER DISCONNECTED"
+		if remaining.is_empty():
+			nav.set_device("kbm")
+			last_input_pad = false
+			if flying() and autopause:
+				set_mode("paused")
+				announce("Controller disconnected.", 3.0)
+	pad_note_t = 4.0
+
+# Controller labels for the flight controls card, from the live bindings.
+func pad_keys() -> Array:
+	var rows := []
+	for pair in [["ahead","back","THRUST"],["left","right","STRAFE"],["up","down","CLIMB / DESCEND"],["roll_l","roll_r","ROLL"],
+			["aim_l","aim_r","TURN"],["aim_u","aim_d","PITCH"],["fire","","FIRE"],["boost","","BOOST"],["dodge","","DODGE"],
+			["drift","","TOGGLE DRIFT"],["view","","CAMERA"],["power","","CYCLE POWER"],["target","","LOCK TARGET"]]:
+		var labels := []
+		for key in pair.slice(0, 2):
+			if key == "": continue
+			var i := -1
+			for n in controls.ACTIONS.size():
+				if controls.ACTIONS[n][0] == key: i = n
+			var text: String = controls.label_for(controls.bindings[i][1]).trim_suffix("+").trim_suffix("−")
+			if not labels.has(text): labels.append(text)
+		rows.append([labels, pair[2]])
+	rows.append([["START"], "PAUSE / BACK"])
+	return rows
 
 func action_pressed(action: String) -> void:
 	match action:
@@ -523,6 +586,12 @@ func _physics_process(dt: float) -> void:
 func _process(dt: float) -> void:
 	if smoke:
 		smoke.tick(dt)
+	pad_note_t = maxf(0.0, pad_note_t - dt)
+	if not flying() and controls.rebinding < 0:
+		var repeat := nav.tick(dt)
+		if repeat != "":
+			menu_command(repeat)
+	selected = clampi(selected, 0, maxi(0, menu_items().size() - 1))
 	if mode != "paused" and not (mode == "options" and options_from == "paused"):
 		clock += dt
 		if phase == "menu":
@@ -1333,5 +1402,6 @@ func hud_data() -> Dictionary:
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
 		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,
-		"progress":progress, "pad":last_input_pad, "damage":clampf(shake * 1.5,0.0,1.0),
+		"progress":progress, "pad":nav.device == "pad", "pad_note":pad_note if pad_note_t > 0.0 else "",
+		"pad_keys":pad_keys(), "damage":clampf(shake * 1.5,0.0,1.0),
 		"boss_exposed":boss_exposed, "warning":warning, "waypoint":waypoint, "guide":guide}
