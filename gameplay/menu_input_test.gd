@@ -252,15 +252,15 @@ func run() -> void:
 	# A launches; that A never reaches flight as an Evade, B does not toggle drift on resume.
 	await frames(2)
 	game.selected = 0
-	var dodge_before: float = game.dodge
+	var dodge_before: float = game.flight.dodge
 	send(joy_button(JOY_BUTTON_A))
 	await frames(3)
 	check(game.mode == "flight", "title: A launched the mission")
-	check(game.dodge <= dodge_before and not game.drift, "launch: the confirming A did not fire an evade")
+	check(game.flight.dodge <= dodge_before and not game.flight.drift, "launch: the confirming A did not fire an evade")
 	send(joy_button(JOY_BUTTON_A, false))
 	send(joy_button(JOY_BUTTON_B))
 	await frames(2)
-	check(game.drift, "flight: B still toggles drift")
+	check(game.flight.drift, "flight: B still toggles drift")
 	send(joy_button(JOY_BUTTON_B, false))
 	send(joy_button(JOY_BUTTON_START))
 	await frames(2)
@@ -268,7 +268,7 @@ func run() -> void:
 	send(joy_button(JOY_BUTTON_START, false))
 	send(joy_button(JOY_BUTTON_B))
 	await frames(2)
-	check(game.mode == "flight" and game.drift, "pause: B resumed without toggling drift")
+	check(game.mode == "flight" and game.flight.drift, "pause: B resumed without toggling drift")
 	send(joy_button(JOY_BUTTON_B, false))
 	send(joy_axis(JOY_AXIS_LEFT_Y, 0.95))
 	await frames(2)
