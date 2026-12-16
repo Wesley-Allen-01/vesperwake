@@ -14,6 +14,7 @@ extends CanvasLayer
 signal item_chosen(index: int)
 signal item_hovered(index: int)
 
+const Power = preload("res://gameplay/power.gd")
 const INK := Color(0.016, 0.027, 0.043)
 const ICE := Color(0.68, 0.94, 0.98)
 const CYAN := Color(0.37, 0.85, 0.91)
@@ -270,10 +271,10 @@ func _process(delta: float) -> void:
 		_gh[k] = maxf(_sv[k], _gh[k] - delta * 0.22)
 	_lock = move_toward(_lock, 1.0 if _has_sel else 0.0, delta * 3.5)
 	var pt := Vector2.ZERO
-	match _s("power", "BAL"):
-		"ENG": pt = Vector2(0.0, -0.8)
-		"SHD": pt = Vector2(-0.7, 0.4)
-		"WPN": pt = Vector2(0.7, 0.4)
+	match _s("power", Power.label(Power.Mode.BALANCED)):
+		Power.LABELS[Power.Mode.ENGINES]: pt = Vector2(0.0, -0.8)
+		Power.LABELS[Power.Mode.SHIELDS]: pt = Vector2(-0.7, 0.4)
+		Power.LABELS[Power.Mode.WEAPONS]: pt = Vector2(0.7, 0.4)
 	_pw = _pw.lerp(pt, 1.0 - exp(-delta * 9.0))
 	_smax = maxf(maxf(_smax - delta * 4.0, 120.0), _f("speed"))
 	var items: Array = _d.get("menu_items", [])
@@ -1208,7 +1209,7 @@ func _draw_vitals(a: float, m: float) -> void:
 		_micro(String(rows[i][0]), Vector2(x, y - 2.0 * u), 9.0, _col(lc, a), 0.28)
 		_seg_bar(Vector2(x + 44.0 * u, y), bw, bh, v, _gh[key], col, a)
 		_micro("%3d" % roundi(live * 100.0), Vector2(x + 44.0 * u + bw + 10.0 * u, y - 2.0 * u), 9.0, _col(ICE, a), 0.12)
-	var pw := _s("power", "BAL")
+	var pw := _s("power", Power.label(Power.Mode.BALANCED))
 	_micro("PWR " + pw, Vector2(x + 44.0 * u, y0 - 18.0 * u), 8.5, _col(DIM, a), 0.3)
 
 
@@ -1217,10 +1218,10 @@ func _draw_drive(a: float, m: float) -> void:
 	var xr := _w - m - 6.0 * u
 	var yb := _h - m
 	# power chips
-	var chips := ["ENG", "SHD", "WPN", "BAL"]
+	var chips := [Power.label(Power.Mode.ENGINES), Power.label(Power.Mode.SHIELDS), Power.label(Power.Mode.WEAPONS), Power.label(Power.Mode.BALANCED)]
 	var cwd := 44.0 * u
 	var chh := 18.0 * u
-	var cur := _s("power", "BAL")
+	var cur := _s("power", Power.label(Power.Mode.BALANCED))
 	for i in 4:
 		var cx := xr - float(4 - i) * (cwd + 4.0 * u) + 4.0 * u
 		var cy := yb - chh
