@@ -44,6 +44,17 @@ Held at 60 fps with no drops. With `--no-vsync` the same samples run at 3.05 ms 
 
 The owner played the build with an Xbox controller. They liked the movement. Some menu controls felt off, but the exact symptom is unknown and nothing has been changed for it. The Xbox menu review in `ROADMAP.md` must reproduce it first. The mission is still not verified end to end by hand for defeat, retry, victory and replay.
 
+### Xbox menu report (2026-12-15, issue #1)
+
+The owner tested the existing main-branch menu with an Xbox controller on 2026-12-15 and reported, as stated by them:
+
+- The menus showed keyboard and mouse prompts.
+- One intended up or down push sometimes moved the selection 1 to 3 rows.
+- They could not select with the controller and used a trackpad click to launch.
+- Follow-up: they mainly used the left analog stick (D-pad behavior is unconfirmed). macOS IOHIDDevice listed an Xbox Wireless Controller over Bluetooth.
+
+Not confirmed: exact controller model and revision, which button they pressed to select, build identifier, bindings in use, and behavior of B and the other screens. Nothing here is physically validated beyond that report; the fix below is covered by synthetic input tests only until a second hands-on session.
+
 ## Remaining limitations
 
 - No full human playthrough, only an informal controller session, no resolutions other than 1440x900, no Retina-native 2880x1800 render test. Quality settings were not tuned because headroom is large at the default size.
