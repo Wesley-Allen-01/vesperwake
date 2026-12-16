@@ -5,9 +5,20 @@ const Effects = preload("res://gameplay/effects.gd")
 const Smoke = preload("res://gameplay/smoke.gd")
 const MenuNav = preload("res://gameplay/menu_nav.gd")
 const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
+const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
+
+## Game events the HUD animates from. Emitted where the change happens, never inferred from snapshots.
+signal message_posted(text: String, duration: float)
+signal drift_toggled
+signal view_toggled
+signal evolved_gained
+
 const DEFAULT_HANDLING = "v01"
+# The boss core opens when a plate breaks its seal and closes when time runs out or the plate is shattered.
+signal core_opened(foe: Dictionary)
+signal core_closed(foe: Dictionary)
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -171,6 +182,11 @@ func _ready() -> void:
 			hud.item_chosen.connect(choose)
 		if hud.has_signal("item_hovered"):
 			hud.item_hovered.connect(hover)
+		if hud.has_method("post_message"):
+			message_posted.connect(hud.post_message)
+			drift_toggled.connect(hud.pulse_drift)
+			view_toggled.connect(hud.pulse_view)
+			evolved_gained.connect(hud.pulse_evolved)
 	score = component("res://sound/score.gd")
 	if score:
 		add_child(score)
@@ -278,6 +294,7 @@ func cue(kind: String, pos := Vector3.INF) -> void:
 func announce(text: String, duration := 3.5) -> void:
 	message = text
 	message_time = duration
+	message_posted.emit(text, duration)
 
 func flying() -> bool:
 	return mode in ["flight","combat","boss"]
@@ -468,29 +485,17 @@ func on_pad_changed(id: int, connected: bool) -> void:
 
 # Controller labels for the flight controls card, from the live bindings.
 func pad_keys() -> Array:
-	var rows := []
-	for pair in [["ahead","back","THRUST"],["left","right","STRAFE"],["up","down","CLIMB / DESCEND"],["roll_l","roll_r","ROLL"],
-			["aim_l","aim_r","TURN"],["aim_u","aim_d","PITCH"],["fire","","FIRE"],["boost","","BOOST"],["dodge","","DODGE"],
-			["drift","","TOGGLE DRIFT"],["view","","CAMERA"],["power","","CYCLE POWER"],["target","","LOCK TARGET"]]:
-		var labels := []
-		for key in pair.slice(0, 2):
-			if key == "": continue
-			var i := -1
-			for n in controls.ACTIONS.size():
-				if controls.ACTIONS[n][0] == key: i = n
-			var text: String = controls.label_for(controls.bindings[i][1]).trim_suffix("+").trim_suffix("−")
-			if not labels.has(text): labels.append(text)
-		rows.append([labels, pair[2]])
-	rows.append([["START"], "PAUSE / BACK"])
-	return rows
+	return Hints.pad_entries(controls)
 
 func action_pressed(action: String) -> void:
 	match action:
 		"drift":
 			flight.drift = not flight.drift
+			drift_toggled.emit()
 			announce("Inertial drift" if flight.drift else "Flight assist engaged", 1.5)
 		"view":
 			cockpit = not cockpit
+			view_toggled.emit()
 			exterior.visible = not cockpit
 			cockpit_view.visible = cockpit
 		"power":
@@ -532,6 +537,7 @@ func reset_scene() -> void:
 	aim = Vector3.FORWARD
 	shake = 0.0
 	hurt = 0.0
+	message = ""
 	message_time = 0.0
 	mission_time = 0.0
 	fire_delay = 0.0
@@ -684,6 +690,7 @@ func mission(dt: float) -> void:
 			shard.queue_free()
 			shard = null
 			evolved = true
+			evolved_gained.emit()
 			flight.shield = 1.0
 			hull = minf(1.0, hull + 0.34)
 			shake = 0.18
@@ -1070,6 +1077,7 @@ func open_core(foe: Dictionary) -> void:
 	fx.burst(foe.node.position, 12.0, Effects.BLOOM, true)
 	cue("boss", foe.node.position)
 	announce("Armor venting. The core is open. Fire!", 3.0)
+	core_opened.emit(foe)
 
 func close_core(foe: Dictionary) -> void:
 	foe.exposed = false
@@ -1077,6 +1085,7 @@ func close_core(foe: Dictionary) -> void:
 	foe.mode_t = 1.4
 	foe.step = 0
 	announce("Armor resealing. Brace for its next attack.", 2.6)
+	core_closed.emit(foe)
 
 func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	if foe.mode == "dying":
@@ -1094,6 +1103,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 		return
 	foe.hp = floor_hp
 	foe.exposed = false
+	core_closed.emit(foe)
 	clear_hostile_bolts()
 	hide_line(foe)
 	fx.burst(foe.node.position, 26.0, Effects.SOLAR, true)
@@ -1363,10 +1373,10 @@ func hud_data() -> Dictionary:
 	return {"mode":mode, "phase":phase, "time":clock, "mission_time":mission_time,
 		"hull":hull, "shield":flight.shield, "energy":flight.energy, "boss_hp":boss_hp, "speed":flight.velocity.length(),
 		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
-		"objective":objective, "message":message, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
+		"objective":objective, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
 		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,
 		"progress":progress, "pad":nav.device == "pad", "pad_note":pad_note if pad_note_t > 0.0 else "",
-		"pad_keys":pad_keys(), "damage":clampf(shake * 1.5,0.0,1.0),
+		"pad_keys":pad_keys(), "hints":Hints.labels(controls), "damage":clampf(shake * 1.5,0.0,1.0),
 		"boss_exposed":boss_exposed, "warning":warning, "waypoint":waypoint, "guide":guide}

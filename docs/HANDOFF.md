@@ -85,6 +85,7 @@ All planned files are present, including `art/models.gd` and `art/ships/`. `tool
 ```sh
 scripts/godot --headless --editor --import                 # import after new files
 scripts/godot --headless -- --smoke-test                   # expect SMOKE PASS (leak lines at exit are expected headless)
+scripts/test                                               # every headless suite plus the smoke test; see docs/testing.md
 scripts/export-mac.sh                                      # build/Vesperwake.app
 codesign --verify --deep --strict build/Vesperwake.app
 build/Vesperwake.app/Contents/MacOS/Vesperwake -- --smoke-test --benchmark --capture-dir=/private/tmp/vesperwake-captures

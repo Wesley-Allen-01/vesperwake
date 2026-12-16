@@ -24,4 +24,15 @@ if [ "$status" -ne 0 ]; then
 	echo "AUDIO FIXTURE FAIL: app exited with status $status; see $here/report.json" >&2
 	exit "$status"
 fi
+# Judge the report too, so an app that exits 0 without finishing its checks still fails:
+# it must say passed, list no failures, and every loop must have wrapped and kept playing.
+python3 -I -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+bad = list(r.get("failures", [])) + [k for k, v in r.get("loops", {}).items() if not (v.get("wrapped") and v.get("still_playing"))]
+if r.get("passed") is not True and not bad: bad = ["report does not say passed"]
+if bad:
+	print("AUDIO FIXTURE FAIL: report problems:", bad, file=sys.stderr)
+	sys.exit(1)
+' "$here/report.json"
 echo "AUDIO FIXTURE PASS"

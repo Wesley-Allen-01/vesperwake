@@ -2,21 +2,63 @@ extends RefCounted
 
 # A deterministic pilot. It plays the live game through its inputs and menus:
 # the survey, three waves, the armored boss, defeat by standing still, retry and replay.
-# Pass -- --smoke-test [--capture-dir=/absolute/path] or -- --benchmark.
+# Pass -- --smoke-test [--pilot=expert|novice|lazy] [--capture-dir=/absolute/path] or -- --benchmark.
+# Every stage, style, profile and checkpoint is typed, so a typo fails instead of passing.
 const Power = preload("res://gameplay/power.gd")
 const DT = 1.0 / 60.0
 const HELD = ["ahead","back","left","right","up","down","aim_l","aim_r","aim_u","aim_d","fire","boost","roll_l","roll_r"]
+
+# The pilot's script, in order. `go()` is the only code that changes `stage`.
+enum Stage { MENU, SETTINGS, CONTROLS, LAUNCH, LEG1, ASTRAY, LEG2, GATE, FIGHT, BOSS, REPLAY, IDLE, RETRY, DONE }
+# What the pilot does with the controls. RELEASED holds nothing on purpose.
+enum Style { RELEASED, NAV, AWAY, FIGHT, BOSS }
+# EXPERT is the regression run. NOVICE reacts late and never rolls; LAZY only locks and holds fire.
+# The other two are balance probes with a declared outcome that must come out the same way.
+enum Profile { EXPERT, NOVICE, LAZY }
+
+# One style per stage, applied by go(). A new stage cannot inherit the previous stage's controls.
+const STAGE_STYLE = {
+	Stage.MENU: Style.RELEASED, Stage.SETTINGS: Style.RELEASED, Stage.CONTROLS: Style.RELEASED,
+	Stage.LAUNCH: Style.NAV, Stage.LEG1: Style.NAV, Stage.ASTRAY: Style.AWAY, Stage.LEG2: Style.NAV,
+	Stage.GATE: Style.RELEASED, Stage.FIGHT: Style.FIGHT, Stage.BOSS: Style.BOSS,
+	Stage.REPLAY: Style.RELEASED, Stage.IDLE: Style.RELEASED, Stage.RETRY: Style.RELEASED, Stage.DONE: Style.RELEASED,
+}
+const PROFILE_NAMES = {"expert": Profile.EXPERT, "novice": Profile.NOVICE, "lazy": Profile.LAZY}
+# The mode the game must end in when the pilot stops. The expert plays on to replay, defeat and retry.
+const PROBE_OUTCOME = {Profile.NOVICE: "victory", Profile.LAZY: "defeat"}
+const DEFAULT_STAGE_TICKS = 6000
+const STAGE_TICKS = {Stage.IDLE: 24000, Stage.FIGHT: 14000, Stage.BOSS: 22000}
 # Real seconds a capture waits so fading panels (title, settings, HUD) are fully in.
-const SETTLE = {"menu":4.0, "settings":3.0, "controls":2.0, "launch":3.0, "victory":3.0, "defeat":3.0}
-const STAGE_TICKS = {"idle":24000, "fight":14000, "boss":22000}
+const SETTLE_TITLE = 4.0
+const SETTLE_PANEL = 3.0
+const SETTLE_CONTROLS = 2.0
+const SETTLE_RESULT = 3.0
+const SETTLE_SHORT = 0.5
+
+# One-shot checkpoints. Each fires once per run; `go(Stage.REPLAY)` starts a fresh set.
+class Gates:
+	var chase := false
+	var quiet := false
+	var cockpit := false
+	var combat := false
+	var dense := false
+	var tele := false
+	var armor := false
+	var boss_close := false
+	var exposed := false
+	var boss_cockpit := false
+
 var game
 var capture_dir := ""
 var benchmark := false
-var stage := "menu"
-var style := "idle"
+# Tests set this to keep the pilot quiet. The pilot still counts failures and asks the game to quit.
+var silent := false
+var stage := Stage.MENU
+var style := Style.RELEASED
 var wait := 0
 var wait_until := 0
 var pending := ""
+var queued := []
 var previous := 0
 var samples := []
 var sampling := ""
@@ -28,14 +70,28 @@ var failures := 0
 var ticks := 0
 var stage_ticks := 0
 var frames := 0
-var flags := {}
+var gates := Gates.new()
+var core_open := false
 var marks := {}
 var boss_start_hp := 0.0
-# Balance probes: --pilot=novice reacts late and never rolls; --pilot=lazy only locks and holds fire.
-var profile := "expert"
+var seen := {}
+var seen_velocity := {}
+var profile := Profile.EXPERT
+
+# Returns the Profile for a --pilot= value, or -1 when the name is not accepted.
+static func parse_profile(text: String) -> int:
+	return PROFILE_NAMES.get(text, -1)
+
+static func accepted_profiles() -> String:
+	return "|".join(PROFILE_NAMES.keys())
+
+# Ticks a stage may run before the pilot calls it stalled.
+static func stage_budget(of: Stage) -> int:
+	return STAGE_TICKS.get(of, DEFAULT_STAGE_TICKS)
 
 func start(root) -> void:
 	game = root
+	var pilot_arg := "expert"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-dir="):
 			capture_dir = arg.trim_prefix("--capture-dir=")
@@ -44,40 +100,76 @@ func start(root) -> void:
 		if arg == "--no-vsync":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if arg.begins_with("--pilot="):
-			profile = arg.trim_prefix("--pilot=")
+			pilot_arg = arg.trim_prefix("--pilot=")
+	var parsed := parse_profile(pilot_arg)
+	if parsed < 0:
+		check(false, "unknown pilot profile '%s' (accepted: %s)" % [pilot_arg, accepted_profiles()])
+		done()
+		return
+	profile = parsed as Profile
 	if DisplayServer.get_name() == "headless" and (not capture_dir.is_empty() or benchmark):
 		check(false, "render diagnostics need a display")
-		game.quit_game(1)
+		done()
 		return
 	if not capture_dir.is_empty():
 		check(DirAccess.make_dir_recursive_absolute(capture_dir) == OK, "capture directory")
+	game.core_opened.connect(on_core_opened)
+	game.core_closed.connect(on_core_closed)
 	print("SMOKE start  renderer=", RenderingServer.get_current_rendering_method(),
 		" driver=", RenderingServer.get_current_rendering_driver_name(), " adapter=", RenderingServer.get_video_adapter_name(),
 		" window=", DisplayServer.window_get_size(), " viewport=", game.get_viewport().get_visible_rect().size,
 		" scale=", game.get_viewport().scaling_3d_scale, " vsync=", DisplayServer.window_get_vsync_mode(),
-		" settings=", game.controls.settings)
-	hold("menu")
+		" settings=", game.controls.settings, " pilot=", Profile.find_key(profile))
+	hold("menu", SETTLE_TITLE)
 
 func check(ok: bool, item: String) -> void:
 	if not ok:
 		failures += 1
-		push_error("SMOKE failed " + item)
-	else:
+		if not silent: push_error("SMOKE failed " + item)
+	elif not silent:
 		print("SMOKE ok  ", item)
 
-func hold(label: String) -> void:
-	print("SMOKE state  ", label, "  t=", snappedf(game.mission_time,0.01), "  hull=", snappedf(game.hull,0.01),
-		"  shield=", snappedf(game.flight.shield,0.01), "  kills=", game.kills)
+# The boss core opened or closed. The game says so at the moment it happens, so no tick is missed.
+func on_core_opened(_foe: Dictionary) -> void:
+	core_open = true
+	if not gates.exposed:
+		gates.exposed = true
+		hold("exposed", SETTLE_SHORT)
+
+func on_core_closed(_foe: Dictionary) -> void:
+	core_open = false
+
+# Logs the game state and, when capturing, saves a PNG named `label` after `settle` real seconds.
+# During a benchmark window the capture waits for the window to finish so frame times stay clean.
+func hold(label: String, settle: float) -> void:
+	if not silent:
+		print("SMOKE state  ", label, "  t=", snappedf(game.mission_time,0.01), "  hull=", snappedf(game.hull,0.01),
+			"  shield=", snappedf(game.flight.shield,0.01), "  kills=", game.kills)
 	if capture_dir.is_empty(): return
+	if sampling != "" or wait > 0:
+		queued.append([label, settle])
+		return
+	begin_capture(label, settle)
+
+func begin_capture(label: String, settle: float) -> void:
 	pending = label
 	wait = 5
-	wait_until = Time.get_ticks_msec() + int(SETTLE.get(label, 0.5) * 1000.0)
+	wait_until = Time.get_ticks_msec() + int(settle * 1000.0)
 
-func go(next: String, next_style: String) -> void:
-	print("SMOKE stage  ", stage, " -> ", next, "  t=", snappedf(game.mission_time,0.01), "  ticks=", stage_ticks)
+# The one place the stage changes. Rejects stages the script does not know and picks the stage's own style.
+func go(next: Stage) -> void:
+	if not STAGE_STYLE.has(next):
+		check(false, "unknown pilot stage " + str(next))
+		done()
+		return
+	if not silent:
+		print("SMOKE stage  ", Stage.find_key(stage), " -> ", Stage.find_key(next), "  t=", snappedf(game.mission_time,0.01), "  ticks=", stage_ticks)
 	stage = next
-	style = next_style
+	style = STAGE_STYLE[next]
 	stage_ticks = 0
+	if next == Stage.REPLAY:
+		gates = Gates.new()
+		core_open = false
 
 func sample(label: String) -> void:
 	if not benchmark or label in completed: return
@@ -113,10 +205,13 @@ func record() -> void:
 		" peak_bolts=",peak_bolts, " peak_enemies=",peak_enemies, " vsync=", DisplayServer.window_get_vsync_mode())
 	completed.append(sampling)
 	sampling = ""
+	if not queued.is_empty():
+		var next: Array = queued.pop_front()
+		begin_capture(next[0], next[1])
 
 func tick(_dt: float) -> void:
 	frames += 1
-	if stage == "done": return
+	if stage == Stage.DONE: return
 	if wait > 0:
 		if wait > 1:
 			wait -= 1
@@ -125,6 +220,9 @@ func tick(_dt: float) -> void:
 			var image: Image = game.get_viewport().get_texture().get_image()
 			var file := capture_dir.path_join(pending + ".png")
 			check(image.save_png(file) == OK, "capture " + file + " " + str(image.get_size()))
+			if not queued.is_empty():
+				var next: Array = queued.pop_front()
+				begin_capture(next[0], next[1])
 		return
 	if sampling != "":
 		record()
@@ -133,46 +231,53 @@ func tick(_dt: float) -> void:
 	for substep in (40 if capture_dir.is_empty() else 6):
 		ticks += 1
 		stage_ticks += 1
-		if failures > 0 or ticks > 90000 or stage_ticks > STAGE_TICKS.get(stage, 6000):
-			check(false, "pilot stalled at " + stage + ", mode " + game.mode + ", phase_time " + str(snappedf(game.phase_time, 0.1)))
+		if failures > 0 or ticks > 90000 or stage_ticks > stage_budget(stage):
+			check(false, "pilot stalled at " + Stage.find_key(stage) + ", mode " + game.mode + ", phase_time " + str(snappedf(game.phase_time, 0.1)))
 			done()
 			return
 		run_stage()
-		if stage == "done": return
+		if stage == Stage.DONE: return
 		if wait > 0 or sampling != "": return
 		advance()
+		if wait > 0 or sampling != "": return
 
 func advance() -> void:
 	drive()
 	game.step(DT)
 
-func run_stage() -> void:
-	if profile != "expert" and (game.mode == "victory" or game.mode == "defeat"):
-		print("SMOKE balance  pilot=", profile, "  outcome=", game.mode, "  stage=", stage, "  t=", snappedf(game.mission_time, 1.0),
+# A balance probe stops at the first ending and must match the outcome declared for its profile.
+func end_probe() -> void:
+	if not silent:
+		print("SMOKE balance  pilot=", Profile.find_key(profile), "  outcome=", game.mode, "  stage=", Stage.find_key(stage), "  t=", snappedf(game.mission_time, 1.0),
 			"  hull=", snappedf(game.hull, 0.01), "  kills=", game.kills, "  boss=", game.enemies.map(func(e): return snappedf(e.hp, 1.0)),
 			"  hits=", game.stats.hits, "  fired=", game.stats.fired, "  exposures=", game.stats.exposures)
-		done()
+	check(game.mode == PROBE_OUTCOME[profile], "pilot %s ends in %s (got %s)" % [Profile.find_key(profile), PROBE_OUTCOME[profile], game.mode])
+	done()
+
+func run_stage() -> void:
+	if profile != Profile.EXPERT and (game.mode == "victory" or game.mode == "defeat"):
+		end_probe()
 		return
 	match stage:
-		"menu":
+		Stage.MENU:
 			check(game.mode == "menu", "title")
 			game.choose(1)
-			hold("settings")
-			stage = "settings"
-		"settings":
+			hold("settings", SETTLE_PANEL)
+			go(Stage.SETTINGS)
+		Stage.SETTINGS:
 			game.choose(0)
 			check(game.mapping and game.menu_items().size() == 8, "input bindings panel")
-			hold("controls")
-			stage = "controls"
-		"controls":
+			hold("controls", SETTLE_CONTROLS)
+			go(Stage.CONTROLS)
+		Stage.CONTROLS:
 			game.back()
 			game.back()
 			game.choose(0)
 			check(game.mode == "flight", "launch")
 			check(game.leg == 0 and game.beacon.visible, "first beacon placed")
-			hold("launch")
-			go("launch", "nav")
-		"launch":
+			hold("launch", SETTLE_PANEL)
+			go(Stage.LAUNCH)
+		Stage.LAUNCH:
 			if game.mission_time >= 1.3:
 				check(game.pilot.position.z < -60.0, "flight responds to thrust")
 				game.action_pressed("drift")
@@ -183,78 +288,78 @@ func run_stage() -> void:
 				game.back()
 				check(game.mode == "paused", "pause")
 				game.choose(0)
-				go("leg1", "nav")
-		"leg1":
-			if game.mission_time >= 4.5 and not flags.has("chase"):
-				flags.chase = true
-				hold("chase")
-			if game.mission_time >= 5.0 and not flags.has("quiet"):
-				flags.quiet = true
+				go(Stage.LEG1)
+		Stage.LEG1:
+			if game.mission_time >= 4.5 and not gates.chase:
+				gates.chase = true
+				hold("chase", SETTLE_SHORT)
+			if game.mission_time >= 5.0 and not gates.quiet:
+				gates.quiet = true
 				sample("quiet")
-			if game.mission_time >= 7.0 and not flags.has("cockpit"):
-				flags.cockpit = true
+			if game.mission_time >= 7.0 and not gates.cockpit:
+				gates.cockpit = true
 				game.action_pressed("view")
 				check(game.cockpit and game.cockpit_view.visible and not game.exterior.visible, "cockpit")
-				hold("cockpit")
+				hold("cockpit", SETTLE_SHORT)
 			if game.leg >= 1:
 				check(game.mission_time > 10.0, "survey takes flying time")
 				if game.cockpit:
 					game.action_pressed("view")
-				hold("beacon")
-				go("astray", "away")
-		"astray":
+				hold("beacon", SETTLE_SHORT)
+				go(Stage.ASTRAY)
+		Stage.ASTRAY:
 			if game.guide:
 				check(game.message.contains("Off course") and game.hud_data().objective.contains("Kestrels"), "off-course guidance")
-				go("leg2", "nav")
-		"leg2":
+				game.hud._msg_age = 9.0
+				game.announce(game.message, 3.2)
+				check(game.hud._msg_age < 0.5, "a repeated message is shown again")
+				go(Stage.LEG2)
+		Stage.LEG2:
 			if game.leg >= 3:
 				check(game.gate_timer > 0.0 and game.stats.auto_scans == 0, "gate opens after a flown survey")
 				marks.gate = game.mission_time
-				hold("gate")
-				go("gate", "hover")
-		"gate":
+				hold("gate", SETTLE_SHORT)
+				go(Stage.GATE)
+		Stage.GATE:
 			if game.mode == "combat":
 				check(game.enemies.size() == 3 and game.wave == 1, "first wave emerges")
 				game.action_pressed("target")
 				check(game.locked, "target lock")
 				game.action_pressed("target")
 				check(not game.locked, "lock release")
-				go("fight", "fight")
-		"fight":
-			if game.phase_time >= 3.0 and not flags.has("combat"):
-				flags.combat = true
-				hold("combat")
-			if ((game.bolts.size() >= 4 and game.enemies.size() >= 2) or game.phase_time >= 14.0) and not flags.has("dense"):
-				flags.dense = true
+				go(Stage.FIGHT)
+		Stage.FIGHT:
+			if game.phase_time >= 3.0 and not gates.combat:
+				gates.combat = true
+				hold("combat", SETTLE_SHORT)
+			if ((game.bolts.size() >= 4 and game.enemies.size() >= 2) or game.phase_time >= 14.0) and not gates.dense:
+				gates.dense = true
 				sample("dense")
 			if game.mode == "boss":
 				check(game.evolved and game.kills == game.MISSION_SIZE, "eliminations and evolution")
 				check(game.hull > 0.3, "hull survived the swarm")
 				marks.boss = game.mission_time
 				boss_start_hp = game.enemies[0].hp
-				hold("boss")
-				go("boss", "boss")
-		"boss":
+				hold("boss", SETTLE_SHORT)
+				go(Stage.BOSS)
+		Stage.BOSS:
 			var boss = game.enemies[0] if not game.enemies.is_empty() else {}
 			if not boss.is_empty():
-				if boss.mode == "tele" and not flags.has("tele"):
-					flags.tele = true
+				if boss.mode == "tele" and not gates.tele:
+					gates.tele = true
 					sample("boss")
-				if boss.mode != "enter" and not flags.has("armor"):
-					flags.armor = true
-					check(boss.hp >= boss_start_hp - 120.0 and not boss.exposed and game.stats.deflected > 0, "armor deflects fire hp=%s start=%s deflected=%s" % [boss.hp, boss_start_hp, game.stats.deflected])
-				if boss.mode != "enter" and not flags.has("boss_close") and not game.cockpit \
+				if boss.mode != "enter" and not gates.armor:
+					gates.armor = true
+					check(boss.hp >= boss_start_hp - 120.0 and not core_open and game.stats.deflected > 0, "armor deflects fire hp=%s start=%s deflected=%s" % [boss.hp, boss_start_hp, game.stats.deflected])
+				if boss.mode != "enter" and not gates.boss_close and not game.cockpit \
 						and boss.node.position.distance_to(game.pilot.position) < 135.0:
-					flags.boss_close = true
-					hold("boss-close")
-				if boss.exposed and not flags.has("exposed"):
-					flags.exposed = true
-					hold("exposed")
-				elif flags.has("exposed") and not flags.has("boss_cockpit") and not game.cockpit and boss.exposed:
-					flags.boss_cockpit = true
+					gates.boss_close = true
+					hold("boss-close", SETTLE_SHORT)
+				if core_open and gates.exposed and not gates.boss_cockpit and not game.cockpit:
+					gates.boss_cockpit = true
 					game.action_pressed("view")
-					hold("boss-cockpit")
-				if not boss.exposed and flags.has("exposed") and game.cockpit:
+					hold("boss-cockpit", SETTLE_SHORT)
+				if not core_open and gates.exposed and game.cockpit:
 					game.action_pressed("view")
 			if game.mode == "victory":
 				var stats: Dictionary = game.stats
@@ -265,28 +370,36 @@ func run_stage() -> void:
 				check(total >= 100.0 and total <= 420.0, "mission lasts minutes: " + str(snappedf(total, 1.0)) + "s")
 				print("SMOKE timing  survey=", snappedf(marks.gate, 1.0), "s  swarm=", snappedf(marks.boss - marks.gate, 1.0),
 					"s  boss=", snappedf(total - marks.boss, 1.0), "s  total=", snappedf(total, 1.0), "s  dodged_by_evade=", stats.dodged)
-				hold("victory")
-				go("replay", "idle")
+				hold("victory", SETTLE_RESULT)
+				go(Stage.REPLAY)
 			elif game.mode == "defeat":
 				check(false, "autopilot lost the boss fight")
-		"replay":
+		Stage.REPLAY:
+			game.hud._drift_t = 99.0
+			game.hud._evo_t = 99.0
+			game.hud._cam_t = 99.0
 			game.choose(0)
 			check(game.mode == "flight" and not game.evolved and game.kills == 0 and game.leg == 0 and game.stats.telegraphs == 0, "replay reset")
-			go("idle", "idle")
-		"idle":
+			check(game.hud._msg == "Kestrel flight, clear to launch." and game.hud._msg_age < 0.5, "launch line shows again after a replay")
+			check(game.hud._drift_t >= 99.0 and game.hud._evo_t >= 99.0 and game.hud._cam_t >= 99.0, "restart plays no toggle pulse")
+			go(Stage.IDLE)
+		Stage.IDLE:
 			if stage_ticks % 600 == 0:
 				print("SMOKE idle t=", snappedf(game.mission_time,1.0), " phase=", game.phase, " hull=", snappedf(game.hull,0.01), " shield=", snappedf(game.flight.shield,0.01), " enemies=", game.enemies.size(), " leg=", game.leg, " autos=", game.stats.auto_scans, " fired=", game.stats.fired, " hits=", game.stats.hits, " vel=", game.flight.velocity.length(), " hp=", game.enemies.map(func(e): return snappedf(e.hp,0.1)))
 			if game.mode == "defeat":
 				check(game.hull == 0.0 and game.kills == 0, "defeat for a pilot who never acts")
 				check(game.stats.auto_scans >= 1 and game.stats.guided >= 1, "stalled pilot is guided then carried to the gate")
-				hold("defeat")
-				go("retry", "idle")
-		"retry":
+				hold("defeat", SETTLE_RESULT)
+				go(Stage.RETRY)
+		Stage.RETRY:
 			game.choose(0)
 			check(game.mode == "flight" and game.hull == 1.0 and game.enemies.is_empty() and game.leg == 0 and not game.guide, "retry")
 			game.back()
 			game.choose(3)
 			check(game.mode == "menu", "return to title")
+			done()
+		_:
+			check(false, "pilot stage has no handler: " + str(stage))
 			done()
 
 # -- pilot --------------------------------------------------------------
@@ -315,19 +428,47 @@ func strafe(world_dir: Vector3, amount := 1.0) -> void:
 	press("right" if local.x > 0.0 else "left", absf(local.x) * amount)
 	press("up" if local.y > 0.0 else "down", absf(local.y) * amount)
 
+# Where to aim at a foe, worked out from what the pilot sees: its position now and how far it moved
+# since the last tick. This is deliberately not the game's own intercept(), so a change to the
+# game's lead math shows up as missed shots instead of moving the pilot's aim with it.
+func observe_foes() -> void:
+	for foe in game.enemies:
+		var node: Node3D = foe.node
+		var id := node.get_instance_id()
+		if seen.has(id):
+			seen_velocity[id] = (node.position - seen[id]) / DT
+		seen[id] = node.position
+
+func lead_at(foe: Dictionary) -> Vector3:
+	var node: Node3D = foe.node
+	var velocity: Vector3 = seen_velocity.get(node.get_instance_id(), Vector3.ZERO)
+	var diff: Vector3 = node.position - game.pilot.position
+	var a: float = game.SHOT_SPEED * game.SHOT_SPEED - velocity.length_squared()
+	var b := diff.dot(velocity)
+	var travel := (b + sqrt(maxf(0.0, b * b + a * diff.length_squared()))) / maxf(1.0, a)
+	return node.position + velocity * minf(travel, 2.0)
+
+func valid_style() -> bool:
+	return Style.values().has(style)
+
 func drive() -> void:
 	release()
+	if not valid_style():
+		check(false, "unknown pilot style " + str(style))
+		return
 	if not game.flying():
 		return
+	observe_foes()
 	match style:
-		"nav": fly_to(game.BEACONS[mini(game.leg, 2)].pos)
-		"away":
+		Style.RELEASED: pass
+		Style.NAV: fly_to(game.BEACONS[mini(game.leg, 2)].pos)
+		Style.AWAY:
 			var spot: Vector3 = game.BEACONS[game.leg].pos
 			var out: Vector3 = (game.pilot.position - spot).normalized()
 			steer_at(game.pilot.position + out * 600.0)
 			press("ahead")
-		"fight": fight()
-		"boss": fight_boss()
+		Style.FIGHT: fight()
+		Style.BOSS: fight_boss()
 
 func fly_to(spot: Vector3) -> void:
 	var dist: float = game.pilot.position.distance_to(spot)
@@ -342,7 +483,7 @@ func want_power(wanted: Power.Mode) -> void:
 		game.action_pressed("power")
 
 func fight() -> void:
-	if profile == "lazy":
+	if profile == Profile.LAZY:
 		if not game.locked:
 			game.action_pressed("target")
 		press("fire")
@@ -351,7 +492,7 @@ func fight() -> void:
 	var foe: Dictionary = game.target if not game.target.is_empty() else game.nearest_target(true)
 	if foe.is_empty():
 		return
-	var error := steer_at(game.intercept(foe))
+	var error := steer_at(lead_at(foe))
 	var dist: float = foe.node.position.distance_to(game.pilot.position)
 	if error < 0.07 and dist < 400.0:
 		press("fire")
@@ -362,7 +503,7 @@ func fight() -> void:
 	evade()
 
 func fight_boss() -> void:
-	if profile == "lazy":
+	if profile == Profile.LAZY:
 		fight()
 		return
 	var boss: Dictionary = {}
@@ -370,11 +511,10 @@ func fight_boss() -> void:
 		if foe.boss: boss = foe
 	if boss.is_empty():
 		return
-	want_power(Power.Mode.WEAPONS if boss.exposed else Power.Mode.SHIELDS)
-	var open: bool = boss.exposed
-	var error := steer_at(game.intercept(boss) if open else boss.node.position)
+	want_power(Power.Mode.WEAPONS if core_open else Power.Mode.SHIELDS)
+	var error := steer_at(lead_at(boss) if core_open else boss.node.position)
 	var dist: float = boss.node.position.distance_to(game.pilot.position)
-	if error < 0.1 and (open or boss.mode == "enter"):
+	if error < 0.1 and (core_open or boss.mode == "enter"):
 		press("fire")
 	if dist > 175.0:
 		press("ahead")
@@ -394,7 +534,7 @@ func evade() -> void:
 		var speed2 := vel.length_squared()
 		if speed2 < 1.0: continue
 		var t := -rel.dot(vel) / speed2
-		if t < 0.0 or t > (1.0 if profile == "expert" else 0.45): continue
+		if t < 0.0 or t > (1.0 if profile == Profile.EXPERT else 0.45): continue
 		var miss := rel + vel * t
 		var d := miss.length()
 		if d > 10.0: continue
@@ -403,11 +543,12 @@ func evade() -> void:
 		if t < 0.28 and d < 5.0: urgent = true
 	if not push.is_zero_approx():
 		strafe(push.normalized())
-	if urgent and profile == "expert" and game.flight.energy > 0.3 and game.flight.dodge <= 0.0:
+	if urgent and profile == Profile.EXPERT and game.flight.energy > 0.3 and game.flight.dodge <= 0.0:
 		game.action_pressed("dodge")
 
 func done() -> void:
 	release()
-	stage = "done"
-	print("SMOKE ", "PASS" if failures == 0 else "FAIL", " ticks=",ticks," rendered_frames=",frames)
+	go(Stage.DONE)
+	if not silent:
+		print("SMOKE ", "PASS" if failures == 0 else "FAIL", " ticks=",ticks," rendered_frames=",frames)
 	game.quit_game(0 if failures == 0 else 1)
