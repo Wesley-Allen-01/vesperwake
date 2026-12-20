@@ -19,7 +19,7 @@ def shot(v):
     f = f0 * ex(t, .045) + 240 + 40 * v
     ph = np.cumsum(f) / SR
     z = np.sin(PI2 * ph) + .45 * np.tanh(3 * np.sin(PI2 * ph * 2)) * ex(t, .05)
-    fm = np.sin(PI2 * (f * 1.5 * t if False else np.cumsum(f * 1.5) / SR) + 4 * np.sin(PI2 * np.cumsum(f * .5) / SR)) * ex(t, .04)
+    fm = np.sin(PI2 * (np.cumsum(f * 1.5) / SR) + 4 * np.sin(PI2 * np.cumsum(f * .5) / SR)) * ex(t, .04)
     body = z * ex(t, .07) + .3 * fm
     crack = hp(noise(n), 3500) * ex(t, .010) * .9
     thump = np.sin(PI2 * np.cumsum(130 * ex(t, .05) + 45) / SR) * ex(t, .07) * .8
@@ -78,8 +78,6 @@ def evolve():
     rise = lp_sweep(noise(n), 200 + 7000 * smooth(t / 1.5) ** 2, 6) * smooth(t / 1.4) * np.where(t < 1.5, 1, ex(t - 1.5, .12)) * .9
     sw = np.sin(PI2 * np.cumsum(180 + 900 * smooth(t / 1.5) ** 2) / SR) * smooth(t / 1.4) * np.where(t < 1.5, 1, ex(t - 1.5, .05)) * .35
     hitt = int(1.5 * SR)
-    boom = np.sin(PI2 * np.cumsum(120 * ex(t, .35) + 36) / SR) * ex(t, .6) * 1.1
-    boom[:hitt] = 0; boom = np.roll(boom, hitt) * 1 if False else boom
     b = np.zeros(n); b[hitt:] = (np.sin(PI2 * np.cumsum(120 * ex(t[:n - hitt], .35) + 36) / SR) * ex(t[:n - hitt], .6) * 1.1)
     crunch = np.zeros(n); k = n - hitt
     crunch[hitt:] = (band(noise(k), 700, 7000) * ex(tt(k), .13) * .8 * (np.sin(PI2 * 45 * tt(k)) > -.3))

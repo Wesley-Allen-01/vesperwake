@@ -33,9 +33,19 @@ def resonant(x, fc, q): return _filt(x, lambda f: 1 / (1 + (q * (f / fc - fc / f
 def swell_lp(x, lo, hi, tau):
     e = 1 - np.exp(-tt(len(x)) / tau)
     return lp(x, lo) * (1 - e) + lp(x, hi) * e
-def lp_sweep(x, fc_curve, nb=7):
-    cuts = np.geomspace(max(fc_curve.min(), 40), min(fc_curve.max(), 18000), nb)
-    if nb < 2 or cuts[0] >= cuts[-1] * 0.999: return lp(x, cuts[0])
+def lp_sweep(x, fc_curve, nb):
+    fc_curve = np.asarray(fc_curve)
+    if not isinstance(nb, (int, np.integer)) or nb < 2:
+        raise ValueError("a low-pass sweep needs at least two bands")
+    if len(x) == 0 or fc_curve.shape != (len(x),):
+        raise ValueError("a low-pass sweep needs one cutoff per sample")
+    if not np.all(np.isfinite(fc_curve)) or np.any(fc_curve <= 0):
+        raise ValueError("low-pass sweep cutoffs must be positive and finite")
+    lo = max(fc_curve.min(), 40)
+    hi = min(fc_curve.max(), 18000)
+    if lo >= hi * 0.999:
+        raise ValueError("a low-pass sweep needs varying cutoffs in its supported range; use lp for a static filter")
+    cuts = np.geomspace(lo, hi, nb)
     ys = np.stack([lp(x, c) for c in cuts])
     pos = (np.log(np.clip(fc_curve, cuts[0], cuts[-1])) - np.log(cuts[0])) / (np.log(cuts[-1]) - np.log(cuts[0])) * (nb - 1)
     i = np.minimum(pos.astype(int), nb - 2); w = pos - i
