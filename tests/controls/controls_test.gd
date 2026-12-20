@@ -142,6 +142,9 @@ func _initialize() -> void:
 	float_threshold()
 	encapsulation()
 	config_slot_keys()
+	mutable_aliases()
+	unphysical_payloads()
+	saved_devices()
 	quit(1 if failures > 0 else 0)
 
 func defaults_and_order() -> void:
@@ -395,7 +398,7 @@ func legacy_file() -> void:
 				if not (b is InputEvent) or describe(a) != describe(b): same = false
 			elif a != b:
 				same = false
-	check(same, "legacy: saving keeps every key and value")
+	check(same, "legacy: saving keeps every section, key, setting, and each binding's kind, code and direction")
 	DirAccess.remove_absolute(out)
 	# A file with only some sections fills the rest from the defaults.
 	var partial := ConfigFile.new()
@@ -556,4 +559,106 @@ func config_slot_keys() -> void:
 		var second = cfg.get_value(id, "1")
 		ok = ok and (first is InputEventKey or first is InputEventMouseButton) and (second is InputEventJoypadButton or second is InputEventJoypadMotion)
 	check(ok, "config: every action is saved with keyboard/mouse under \"0\" and controller under \"1\"")
+	reset_file()
+
+# ---- review round 2 --------------------------------------------------------------------------------------------
+
+# Nothing handed in or out may be a live alias of what the bindings, InputMap and the config are built from.
+func mutable_aliases() -> void:
+	var controls = fresh()
+	check(controls.get("saved") == null and controls.get("settings_file") == null, "alias: the config object is not public")
+	# A table the caller keeps editing after construction cannot change the defaults.
+	var table := Controls.default_actions()
+	var owned = Controls.new(table)
+	table[0].default_key.code = KEY_J
+	table[0].default_pad.code = JOY_AXIS_LEFT_X
+	table[0].key_event = key(KEY_J)
+	table[1].default_key.code = KEY_J
+	owned.reset_controls()
+	check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W] and map_of("back") == ["axis:1+", "key:%d" % KEY_S], "alias: editing an injected table after construction does not change the defaults (%s)" % [map_of("ahead")])
+	reset_file()
+	# Bindings handed to Action.make are copied too.
+	var given_key := Controls.Binding.key(KEY_W)
+	var given_pad := Controls.Binding.axis(JOY_AXIS_LEFT_Y, -1)
+	var made := Controls.Action.make(&"ahead", "Thrust", given_key, given_pad)
+	given_key.code = KEY_J
+	given_pad.code = JOY_AXIS_LEFT_X
+	check(made.default_key.code == KEY_W and made.default_pad.code == JOY_AXIS_LEFT_Y, "alias: Action.make copies the bindings it is given")
+	var copied := made.copy()
+	copied.default_key.code = KEY_J
+	check(made.default_key.code == KEY_W, "alias: Action.copy copies the default bindings")
+	# Snapshots go both ways: editing what was read, or what was given to a capture, changes nothing stored.
+	var live = fresh()
+	var shifted := key(KEY_J)
+	begin(live, "fire")
+	live.capture(shifted)
+	shifted.physical_keycode = KEY_K
+	check(map_of("fire").has("key:%d" % KEY_J) and not map_of("fire").has("key:%d" % KEY_K), "alias: editing a captured event afterwards changes nothing")
+	# The file the controls write is independent of the live bindings: reload after editing a snapshot.
+	var snap: InputEvent = key_event(live, "fire")
+	snap.physical_keycode = KEY_K
+	live.save()
+	var again = fresh()
+	check(again.event_of(&"fire", Controls.Slot.KEY).physical_keycode == KEY_J, "alias: the saved file holds the real binding, not an edited snapshot")
+	reset_file()
+
+# Keys outside the real physical keys and axis samples no stick can produce.
+func unphysical_payloads() -> void:
+	var bad_codes := {"int max": 2147483647, "key special": KEY_SPECIAL, "gap above 255": 300, "negative": -5, "modifier bit": KEY_MASK_SHIFT | KEY_A}
+	for name in bad_codes:
+		var event := InputEventKey.new()
+		event.physical_keycode = bad_codes[name]
+		with_saved("drift", 0, event)
+		check(map_of("drift") == ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B], "physical: a saved key code of %s keeps the default (%s)" % [name, map_of("drift")])
+		var controls = fresh()
+		begin(controls, "drift")
+		var pressed := key(0)
+		pressed.physical_keycode = bad_codes[name]
+		check(not controls.capture(pressed) and controls.is_capturing(), "physical: capturing a key code of %s is ignored and capture stays open" % name)
+	var good_codes := [KEY_A, KEY_SHIFT, KEY_F12, KEY_KP_5, KEY_KP_ENTER, KEY_TAB, KEY_SPACE, KEY_ESCAPE + 1, KEY_BACKSLASH, KEY_SECTION, KEY_LAUNCHF, KEY_UP]
+	for code in good_codes:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		var controls = with_saved("drift", 0, event)
+		check(map_of("drift").has("key:%d" % code) and not controls.label_for(event).contains("Unknown"), "physical: a legitimate key code %d loads and has a name" % code)
+	# Axis samples: nonfinite or outside what a stick reports.
+	var bad_samples := {"inf": INF, "-inf": -INF, "nan": NAN, "2.0": 2.0, "-5.0": -5.0}
+	for name in bad_samples:
+		var controls = fresh()
+		begin(controls, "ahead")
+		check(not controls.capture(axis(JOY_AXIS_RIGHT_X, bad_samples[name])) and controls.is_capturing(), "axis sample: %s is ignored and capture stays open" % name)
+		check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W], "axis sample: %s left the default bound" % name)
+		with_saved("ahead", 1, axis(JOY_AXIS_RIGHT_X, bad_samples[name]))
+		check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W], "axis sample: a saved %s keeps the default" % name)
+	var edge = fresh()
+	begin(edge, "ahead")
+	check(edge.capture(axis(JOY_AXIS_RIGHT_X, 1.0)) and map_of("ahead").has("axis:2+"), "axis sample: a full +1.0 push still binds")
+	reset_file()
+
+# A saved device selection survives loading, InputMap and saving. A binding captured in the menu is device 0.
+func saved_devices() -> void:
+	reset_file()
+	var cfg := ConfigFile.new()
+	var pad_two := button(JOY_BUTTON_X)
+	pad_two.device = 2
+	cfg.set_value("drift", "1", pad_two)
+	var stick_three := axis(JOY_AXIS_RIGHT_X, -1.0)
+	stick_three.device = 3
+	cfg.set_value("aim_l", "1", stick_three)
+	cfg.save(path)
+	var controls = fresh()
+	check(controls.event_of(&"drift", Controls.Slot.PAD).device == 2 and controls.event_of(&"aim_l", Controls.Slot.PAD).device == 3, "device: a saved device selection is kept on load")
+	var in_map := []
+	for event in InputMap.action_get_events("drift"):
+		in_map.append(event.device)
+	check(in_map.has(2), "device: InputMap carries the saved device")
+	check(controls.event_of(&"drift", Controls.Slot.PAD) != controls.event_of(&"drift", Controls.Slot.PAD), "device: each read is its own copy")
+	controls.save()
+	var back := ConfigFile.new()
+	back.load(path)
+	check(back.get_value("drift", "1").device == 2 and back.get_value("aim_l", "1").device == 3, "device: saving writes the device back")
+	rebind(controls, "dodge", button(JOY_BUTTON_Y))
+	check(controls.event_of(&"dodge", Controls.Slot.PAD).device == 0, "device: a binding captured in the menu is device 0")
+	var legacy = fresh(LEGACY)
+	check(legacy.event_of(&"ahead", Controls.Slot.KEY).device == 16, "device: the original flight.cfg's key device is kept")
 	reset_file()
