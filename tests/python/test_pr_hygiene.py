@@ -36,6 +36,7 @@ PASSING = {
     "fenced verdict inside the section": OK.replace("Findings: none", "Findings:\n\n~~~~\nVerdict: needs changes\n~~~~"),
     "indented example verdict": OK.replace("Findings: none", "Findings:\n\n    Verdict: needs changes"),
     "HTML example with an open comment": OK + "\n" + FENCE + "html\n<!-- unclosed\n" + FENCE + "\n",
+    "quoted example verdict inside the section": OK.replace("Findings: none", "Findings:\n\n> Verdict: needs changes"),
     "thematic break after bullets": OK.replace("Reviewer:", "- Reviewer:").replace("Verdict: pass\n", "- Verdict: pass\n\n---\n"),
     "template comments left in": TEMPLATE.replace("Closes #", "Closes #32")
         .replace("Reviewer: <model>", "Reviewer: Claude Sonnet 5.5")
@@ -66,6 +67,8 @@ FAILING = {
     "fields in an indented block": "Closes #32\n\n## Review\n\n    Reviewer: X\n    Verdict: pass\n",
     "fields in an HTML block": "Closes #32\n\n## Review\n\n<div>\nReviewer: X\nVerdict: pass\n</div>\n",
     "unclosed fence swallows the rest": "Closes #32\n" + FENCE + "\n## Review\nReviewer: X\nVerdict: pass\n",
+    "Review section only in a blockquote": OK.replace("## Review\n", "> ## Review\n>\n"),
+    "fields only in a blockquote": OK.replace("Reviewer: GPT-6.2 Sol\nVerdict: pass", "> Reviewer: GPT-6.2 Sol\n> Verdict: pass"),
     "unfilled template": TEMPLATE,
     "empty body": "",
 }
