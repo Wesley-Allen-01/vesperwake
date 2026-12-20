@@ -2,6 +2,10 @@
 
 Everything here is free, runs headless on the Mac and fails with a nonzero exit code. The choice of runners is recorded in `docs/adr/0001-headless-test-harness.md`.
 
+## CI
+
+Every PR and every push to `main` runs `scripts/test` on GitHub's Linux runners (`.github/workflows/test.yml`), with the official Godot 4.8 Linux build passed in through `GODOT_BIN`. A second check, `pr-hygiene`, requires `Closes #n` and a `## Review` section with `Reviewer:` and `Verdict: pass` in the PR body (see `.github/pull_request_template.md`). `main` only accepts PRs whose two checks pass on a branch that is up to date with `main`. The `--audio` fixture, performance and visuals are not covered by CI; check them on the Mac. See `docs/adr/0002-linux-ci.md`.
+
 ## Prerequisites
 
 - Godot 4.8 at `.tools/Godot.app` (see the README toolchain section). `scripts/godot` stops with an install message when it is missing.

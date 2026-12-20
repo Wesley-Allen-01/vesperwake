@@ -2,7 +2,8 @@
 set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-godot_bin="$project_dir/.tools/Godot.app/Contents/MacOS/Godot"
+# GODOT_BIN overrides the local editor, for CI or a different install.
+godot_bin="${GODOT_BIN:-$project_dir/.tools/Godot.app/Contents/MacOS/Godot}"
 
 if [ ! -x "$godot_bin" ]; then
     printf '%s\n' 'Install the Godot 4.8 Apple Silicon editor as .tools/Godot.app.' >&2

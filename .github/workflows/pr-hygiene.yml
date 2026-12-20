@@ -1,0 +1,40 @@
+# Checks that a PR body links its issue and records a passing review from the other model family.
+# Template: .github/pull_request_template.md. Editing the body reruns this check only.
+name: pr-hygiene
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check PR body
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          failed=0
+          if ! printf '%s\n' "$BODY" | grep -qiE '\b(closes|fixes|resolves) #[0-9]+'; then
+            echo "::error::PR body needs 'Closes #<issue>'."
+            failed=1
+          fi
+          review=$(printf '%s\n' "$BODY" | awk 'tolower($0) ~ /^## +review/ {on=1; next} /^## / {on=0} on')
+          if [ -z "$review" ]; then
+            echo "::error::PR body needs a '## Review' section."
+            failed=1
+          else
+            if ! printf '%s\n' "$review" | grep -qiE '^[-* ]*reviewer: *[^ <]'; then
+              echo "::error::The Review section needs 'Reviewer: <model>' (from the other model family)."
+              failed=1
+            fi
+            if ! printf '%s\n' "$review" | grep -qiE '^[-* ]*verdict: *\**pass\b'; then
+              echo "::error::The Review section needs 'Verdict: pass'."
+              failed=1
+            fi
+          fi
+          exit "$failed"
