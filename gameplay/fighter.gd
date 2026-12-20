@@ -3,6 +3,9 @@ extends "res://gameplay/foe.gd"
 enum State { IDLE, AIM }
 const BOLT_SPEED := 112.0
 const LOCK_TIME := 0.34
+# Wave two gives these formation slots special attacks. Other fighters fire single bolts.
+const DOUBLE_SHOT_SLOT := 0
+const FAN_SLOT := 1
 
 var state: State = State.IDLE
 var timer: float

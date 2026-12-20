@@ -93,9 +93,9 @@ static func build_stages() -> Array[Stage]:
 		Stage.new(700, 6.5, [Curtain.new(1.4, 100, 2), final_lance, Fan.new(1.0), final_lance]),
 	]
 
-static func valid_stages() -> bool:
-	if stages.is_empty(): return false
-	for plate in stages:
+static func valid_stages(plates: Array[Stage] = stages) -> bool:
+	if plates.is_empty(): return false
+	for plate in plates:
 		if not plate or plate.hp <= 0 or plate.exposure <= 0 or plate.cycle.is_empty(): return false
 		for entry in plate.cycle:
 			if not entry or not entry.valid(): return false
@@ -128,13 +128,19 @@ func transition(next: State, seconds: float) -> void:
 func exposed() -> bool:
 	return state == State.EXPOSED
 
+func is_dying() -> bool:
+	return state == State.DYING
+
 func aim_locked() -> bool:
 	return state == State.TELEGRAPH and timer <= LOCK_TIME
 
 func plate() -> Stage:
 	return stages[stage]
 
+# The final volley advances step past the cycle until the plate resets.
+# Only read an attack during telegraph selection, tracking or an active salvo.
 func attack() -> Attack:
+	assert(step >= 0 and step < plate().cycle.size(), "No active attack after the final volley")
 	return plate().cycle[step]
 
 func formation_offset(dt: float) -> Vector3:

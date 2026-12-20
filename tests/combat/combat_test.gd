@@ -2,6 +2,7 @@ extends SceneTree
 # Combat characterization. Run: scripts/godot --headless --script res://tests/combat/combat_test.gd
 # Step just the enemy simulation to keep the pilot and launched bolts at known coordinates.
 # Observe the HUD, rendered telegraphs, projectiles and end screen, never AI state or timers.
+const Boss = preload("res://gameplay/boss.gd")
 const DT := 1.0 / 60.0
 var game
 var failures := 0
@@ -28,6 +29,7 @@ func _process(_delta: float) -> bool:
 	for role in 3:
 		fighter(role)
 	evasion()
+	stage_validation()
 	boss()
 	game.free()
 	quit(1 if failures > 0 else 0)
@@ -151,6 +153,16 @@ const LANCE := "Lance charging. Break aside!"
 const CURTAIN := "Spore curtain. Slip through the gap!"
 const FAN := "Shard fan. Strafe clear!"
 
+func stage_validation() -> void:
+	var valid := Boss.Stage.new(700, 7.5, [Boss.Lance.new(1.35)])
+	check(Boss.valid_stages([valid]), "a complete stage is accepted")
+	var no_lanes := Boss.Curtain.new(1.6, 85, Boss.Curtain.LANES)
+	check(not Boss.valid_stages([valid, Boss.Stage.new(700, 7.5, [no_lanes])]),
+		"a curtain with no firing lanes is rejected")
+	var no_tracking := Boss.Lance.new(Boss.LOCK_TIME)
+	check(not Boss.valid_stages([Boss.Stage.new(700, 7.5, [no_tracking])]),
+		"a charge no longer than the lock window is rejected")
+
 func boss() -> void:
 	spawn(3)
 	var first: Node3D = game.enemies[0].node
@@ -161,10 +173,18 @@ func boss() -> void:
 	check_shot(heart.node.position, "boss snap uses its wider cone")
 	game.aim = heart.node.position.normalized().rotated(Vector3.UP, 0.101)
 	check_shot(game.aim * 180.0, "manual aim beyond the boss cone")
-	for plate in 3:
-		var floor_hp: float = [1400.0, 700.0, 0.0][plate]
+	# Subtract each completed plate from full health independently of the game's floor calculation.
+	var total := 0.0
+	for stage in Boss.stages:
+		total += stage.hp
+	var floor_hp := total
+	var count := Boss.stages.size()
+	for plate in count:
+		floor_hp -= Boss.stages[plate].hp
+		if plate < 3:
+			check(Boss.stages[plate].hp == 700, "original plate %d has 700 HP" % (plate + 1))
 		game.hit(heart, 100000.0, heart.node.position)
-		check(is_equal_approx(game.hud_data().boss_hp * 2100.0, floor_hp + 1.0), "sealed plate %d stops damage above its floor" % (plate + 1))
+		check(is_equal_approx(game.hud_data().boss_hp * total, floor_hp + 1.0), "sealed plate %d stops damage above its floor" % (plate + 1))
 		# Include entry/recovery after spawning or staggering.
 		wait_attack(5.5 if plate == 0 else 4.4)
 		if plate == 0:
@@ -174,7 +194,7 @@ func boss() -> void:
 			ticks(449)
 			check(game.hud_data().boss_exposed, "first exposure lasts 7.5 seconds")
 			ticks(3)
-			check(not game.hud_data().boss_exposed and game.hud_data().objective.contains("1/3 sealed"), "expired exposure reseals the same plate")
+			check(not game.hud_data().boss_exposed and game.hud_data().objective.contains("1/%d sealed" % count), "expired exposure reseals the same plate")
 			wait_attack(1.4 - 2 * DT)
 			attack(LANCE, 1.35, 150, 1.1)
 			attack(CURTAIN, 1.6, 85, 1.4, 3)
@@ -182,16 +202,21 @@ func boss() -> void:
 			attack(LANCE, 1.2, 150, 1.1)
 			attack(FAN, 1.1, 125, 1.0)
 			attack(CURTAIN, 1.5, 92, 1.4, 2)
-		else:
+		elif plate == 2:
 			attack(CURTAIN, 1.4, 100, 1.4, 2)
 			attack(LANCE, 1.05, 150, 1.1)
 			attack(FAN, 1.0, 125, 1.0)
 			attack(LANCE, 1.05, 150, 1.1)
+		else:
+			# Additional plates must still open, take damage and reach the correct floor.
+			for i in 3600:
+				if game.hud_data().boss_exposed: break
+				ticks(1)
 		var hud: Dictionary = game.hud_data()
-		check(hud.boss_exposed and hud.objective.contains("%d/3" % (plate + 1)), "cycle opens plate %d" % (plate + 1))
+		check(hud.boss_exposed and hud.objective.contains("%d/%d" % [plate + 1, count]), "cycle opens plate %d" % (plate + 1))
 		game.hit(heart, 1.0 if plate == 0 else 5000.0, heart.node.position)
 		hud = game.hud_data()
-		check(not hud.boss_exposed and is_equal_approx(hud.boss_hp * 2100.0, floor_hp) and hud.mode == "boss", "exact or excess damage stops at plate floor %d" % floor_hp)
+		check(not hud.boss_exposed and is_equal_approx(hud.boss_hp * total, floor_hp) and hud.mode == "boss", "exact or excess damage stops at plate floor %d" % floor_hp)
 	game.action_pressed("target")
 	check(not game.nearest_target(true) and not game.hud_data().targets[0].selected and not game.hud_data().locked,
 		"collapsing boss cannot be targeted or locked")

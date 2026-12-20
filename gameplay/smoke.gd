@@ -341,7 +341,8 @@ func run_stage() -> void:
 				check(game.evolved and game.kills == game.MISSION_SIZE, "eliminations and evolution")
 				check(game.hull > 0.3, "hull survived the swarm")
 				marks.boss = game.mission_time
-				boss_start_hp = game.current_boss().hp
+				var boss: Boss = game.current_boss()
+				boss_start_hp = boss.hp
 				hold("boss", SETTLE_SHORT)
 				go(Stage.BOSS)
 		Stage.BOSS:

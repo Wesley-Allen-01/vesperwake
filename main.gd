@@ -899,7 +899,7 @@ func update_enemies(dt: float) -> void:
 		var node := foe.node
 		foe.age += dt
 		var boss := foe as Boss
-		if boss and boss.state == Boss.State.DYING:
+		if boss and boss.is_dying():
 			dying(boss, dt)
 			continue
 		var dest := pilot.position + foe.anchor * foe.formation_offset(dt)
@@ -948,7 +948,7 @@ func fighter_brain(foe: Fighter, dt: float) -> void:
 				foe.state = Fighter.State.IDLE
 				foe.timer = rng.randf_range(2.1, 3.1)
 				hide_line(foe)
-				foe.burst = 2 if (wave == 2 and foe.index == 0) else 1
+				foe.burst = 2 if (wave == 2 and foe.index == Fighter.DOUBLE_SHOT_SLOT) else 1
 				foe.burst_t = 0.0
 				return
 		_:
@@ -961,7 +961,7 @@ func fighter_shot(foe: Fighter) -> void:
 	stats.fired += 1
 	var node := foe.node
 	var dir: Vector3 = node.position.direction_to(foe.point)
-	if wave == 2 and foe.index == 1:
+	if wave == 2 and foe.index == Fighter.FAN_SLOT:
 		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
 		for i in range(-1, 2):
 			add_bolt(node.position, (dir + side * 0.055 * i).normalized(), true, 0.12, Fighter.BOLT_SPEED)
@@ -1032,7 +1032,7 @@ func close_core(foe: Boss) -> void:
 	core_closed.emit(foe)
 
 func hit_boss(foe: Boss, amount: float, pos: Vector3) -> void:
-	if foe.state == Boss.State.DYING:
+	if foe.is_dying():
 		return
 	var floor_hp := Boss.remaining_hp(foe.stage + 1)
 	if not foe.exposed():
@@ -1093,7 +1093,7 @@ func nearest_target(anywhere := false) -> Foe:
 	var best_score := -INF
 	for foe in enemies:
 		var boss := foe as Boss
-		if boss and boss.state == Boss.State.DYING:
+		if boss and boss.is_dying():
 			continue
 		var diff := foe.node.position - pilot.position
 		var dot := aim.dot(diff.normalized())
@@ -1197,7 +1197,7 @@ func hit(foe: Foe, amount: float, pos: Vector3) -> void:
 func damage(amount: float) -> void:
 	if not flying(): return
 	var boss := current_boss()
-	if boss and boss.state == Boss.State.DYING: return
+	if boss and boss.is_dying(): return
 	if flight.dodge > 0.0:
 		stats.dodged += 1
 		return
