@@ -8,6 +8,7 @@ const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
+const Models = preload("res://art/models.gd")
 
 ## Game events the HUD animates from. Emitted where the change happens, never inferred from snapshots.
 signal message_posted(text: String, duration: float)
@@ -175,14 +176,14 @@ func _ready() -> void:
 	speed_blur.material = material
 	speed_blur.visible = false
 	add_child(pilot)
-	exterior = new_ship("player")
+	exterior = new_ship(Models.ShipKind.PLAYER)
 	pilot.add_child(exterior)
 	camera.fov = 63.0
 	camera.near = 0.055
 	camera.far = 24000.0
 	add_child(camera)
 	camera.make_current()
-	cockpit_view = new_ship("cockpit")
+	cockpit_view = new_ship(Models.ShipKind.COCKPIT)
 	camera.add_child(cockpit_view)
 	cockpit_view.visible = false
 	hud = component("res://ui/hud.gd")
@@ -288,7 +289,7 @@ func component(path: String):
 	push_warning("No component at " + path)
 	return null
 
-func new_ship(kind: String) -> Node3D:
+func new_ship(kind: Models.ShipKind) -> Node3D:
 	if models:
 		return models.make_ship(kind)
 	return Node3D.new()
@@ -562,7 +563,7 @@ func launch() -> void:
 	change_phase("flight")
 	flight.launch()
 	for side in [-1, 1]:
-		var ally := new_ship("player")
+		var ally := new_ship(Models.ShipKind.PLAYER)
 		ally.scale = Vector3.ONE * 0.79
 		add_child(ally)
 		ally.position = Vector3(side * 18.0, 4, -27)
@@ -786,7 +787,7 @@ func spawn_wave(number: int) -> void:
 		announce("The brood heart emerges. Its armor is sealed. Read its tells.", 3.8)
 	var count := 1 if boss else 3
 	for i in count:
-		var node := new_ship("boss" if boss else "enemy")
+		var node := new_ship(Models.ShipKind.BOSS if boss else Models.ShipKind.ENEMY)
 		add_child(node)
 		var local := Vector3((i - 1) * 47.0, [8.0, -4.0, 16.0][i], -178.0 - i * 23.0)
 		if boss: local = Vector3(0, 12, -258)

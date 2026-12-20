@@ -3,6 +3,7 @@ extends SceneTree
 ## shows its evolution, and keeps its state per instance. Two instances of a kind are driven with
 ## different throttle and evolution values, then checked through transforms, visibility and shader
 ## instance parameters. A third check proves one instance's animation leaves another untouched.
+## It also checks the strict factory and definition-driven binding of attachments and cockpit screens.
 ## Run: scripts/godot --headless --script res://tests/art/ship_art_test.gd
 
 const FRAME := 1.0 / 60.0
@@ -21,13 +22,19 @@ func near(a: float, b: float, eps := 0.001) -> bool:
 	return absf(a - b) <= eps
 
 
-# Test seam: the only place that names how a kind is requested from the factory.
+const Models = preload("res://art/models.gd")
+const ShipArt = preload("res://art/ships/ship_art.gd")
+const Player = preload("res://art/ships/player_ship.gd")
+const Cockpit = preload("res://art/ships/cockpit.gd")
+const Mat = preload("res://art/ships/materials.gd")
+
+
 func make(kind: String) -> Node3D:
-	return models.make_ship(kind)
+	return models.make_ship(Models.ShipKind[kind.to_upper()])
 
 
 func evolution(ship: Node3D) -> float:
-	return float(ship.get_meta("vesper_art").get("ev", 0.0))
+	return models.art_of(ship).ev
 
 
 func prm(ship: Node3D, path: String, name: String) -> Variant:
@@ -74,6 +81,11 @@ func run() -> void:
 	test_boss()
 	test_reset_restores_art_state()
 	test_instances_are_isolated()
+	test_factory_rejects_unknown_kind()
+	test_player_attachments_follow_their_definitions()
+	test_cockpit_attachments_and_screen_roles()
+	test_boss_ignores_unwritten_metadata()
+	test_teardown_leaves_no_orphans()
 	models = null
 	print("PASS ship art" if failures == 0 else "FAIL ship art: %d" % failures)
 	quit(1 if failures > 0 else 0)
@@ -83,7 +95,7 @@ func test_all_kinds_build() -> void:
 	for kind in ["player", "enemy", "boss", "cockpit"]:
 		var ship := make(kind)
 		check(ship != null and ship.get_child_count() > 0, kind + " builds a populated node")
-		check(ship.has_meta("vesper_art"), kind + " carries its art record")
+		check(models.art_of(ship) != null, kind + " carries its art record")
 		check(ship.find_children("*", "MeshInstance3D", true, false).size() > 0, kind + " has meshes")
 		ship.free()
 
@@ -248,7 +260,7 @@ func test_instances_are_isolated() -> void:
 			if ma.mesh != mb.mesh or ma.get_active_material(0) != mb.get_active_material(0):
 				shared = false
 		check(shared, kind + " instances share meshes and materials")
-		check(a != b and a.get_meta("vesper_art") != b.get_meta("vesper_art"), kind + " instances have their own art record")
+		check(a != b and models.art_of(a) != models.art_of(b), kind + " instances have their own art record")
 		var before := snapshot(b)
 		drive(a, 1.0, true, 0.0, 3.0)
 		check(snapshot(b) == before, kind + ": animating one instance leaves another untouched")
@@ -282,6 +294,129 @@ func snapshot(ship: Node3D) -> Array:
 		if node is OmniLight3D:
 			out.append([(node as OmniLight3D).light_energy, (node as OmniLight3D).light_color])
 	return out
+
+
+func test_factory_rejects_unknown_kind() -> void:
+	# The factory logs an error line for each rejected kind; that is the loud failure.
+	var before := get_root().get_child_count()
+	check(models.make_ship(99) == null, "an unknown kind builds nothing")
+	check(models.make_ship(-1) == null, "a negative kind builds nothing")
+	check(get_root().get_child_count() == before, "a rejected kind adds nothing to the scene")
+	var plain := Node3D.new()
+	check(models.art_of(plain) == null, "a plain node has no art record")
+	plain.free()
+	check(models.art_of(null) == null, "no ship has no art record")
+
+
+func fronds_of(count: int) -> Array[ShipArt.Frond]:
+	var all := Player.default_fronds()
+	return all.slice(0, count)
+
+
+func test_player_attachments_follow_their_definitions() -> void:
+	var specs := Player.default_fronds()
+	var extra := ShipArt.Frond.new("Evo7", "", Vector3(0, 0.2, 1.0), Vector3(0, 0.6, 0.8), Vector3(1, 0, 0), 1.0, 0.2)
+	var more := specs.duplicate()
+	more.append(extra)
+	var added := Player.build(more)
+	var art = Player.new(added, more)
+	check(art.bind_errors.is_empty(), "a player built and bound with an added frond binds cleanly")
+	check(art.fronds.size() == 8, "the added frond is bound")
+	art.animate(1.0, true, 0.0)
+	check(visible_count(evo_pivots(added)) == 8, "the added frond animates with the rest")
+	added.free()
+	var fewer := fronds_of(6)
+	var removed := Player.build(fewer)
+	var art2 = Player.new(removed, fewer)
+	check(art2.bind_errors.is_empty() and art2.fronds.size() == 6, "a player built and bound without a frond binds cleanly")
+	art2.animate(1.0, true, 0.0)
+	check(visible_count(evo_pivots(removed)) == 6, "every remaining frond animates")
+	# A binder that expects a frond the builder never made must fail, not skip it.
+	var art3 = Player.new(removed, specs)
+	check(not art3.bind_errors.is_empty() and "Evo6" in "; ".join(art3.bind_errors), "a missing frond is a bind error naming it")
+	removed.free()
+	var renamed := Player.build()
+	renamed.get_node("WingUpL/Evo1").name = "Frond1"
+	var art4 = Player.new(renamed)
+	check("WingUpL/Evo1" in "; ".join(art4.bind_errors), "a renamed pivot is a bind error naming it")
+	renamed.free()
+	var no_mesh := Player.build()
+	no_mesh.get_node("Evo6/Mesh").free()
+	check(not Player.new(no_mesh).bind_errors.is_empty(), "a frond without its mesh is a bind error")
+	no_mesh.free()
+	var no_wing := Player.build()
+	no_wing.get_node("WingLowR").free()
+	check(not Player.new(no_wing).bind_errors.is_empty(), "a missing wing is a bind error")
+	no_wing.free()
+
+
+func test_cockpit_attachments_and_screen_roles() -> void:
+	var screens := Cockpit.default_screens()
+	var reordered: Array[Cockpit.ScreenSpec] = []
+	for i in range(screens.size() - 1, -1, -1):
+		reordered.append(screens[i])
+	# Move the radar to the far left of the dash as well.
+	reordered[reordered.size() - 1] = Cockpit.ScreenSpec.new(Mat.ScreenRole.RADAR, Vector3(-0.5, -0.39, -0.6), 0.6)
+	var built := Cockpit.build(reordered)
+	var art = Cockpit.new(built, reordered)
+	check(art.bind_errors.is_empty(), "a cockpit with reordered screens binds cleanly")
+	check(art.screens.size() == 3, "all three screens bind")
+	for spec in reordered:
+		var screen: GeometryInstance3D = built.get_node(spec.node_name())
+		check(int(screen.get_instance_shader_parameter("screen_id")) == int(spec.role), "%s keeps its role id" % spec.node_name())
+	var radar: MeshInstance3D = built.get_node("ScreenRadar")
+	check(radar.mesh.get_aabb().position.x < -0.4, "the moved radar sits where its spec put it")
+	built.free()
+	var code := Mat.screen().shader.code
+	check(code.find("%SCREEN_") == -1, "no shader role placeholder is left unfilled")
+	for role in Mat.ScreenRole.values():
+		check(code.find("is_role(screen_id, %d.0)" % role) != -1, "the shader draws role %d" % role)
+	var dup := Cockpit.build()
+	dup.get_node("ScreenStatus").name = "ScreenDiagnostics"
+	check("ScreenStatus" in "; ".join(Cockpit.new(dup).bind_errors), "a renamed screen is a bind error")
+	dup.free()
+	var fronds := Cockpit.default_fronds()
+	var extra := fronds.duplicate()
+	extra.append(ShipArt.Frond.new("Evo4", "", Vector3(0, 0.1, -0.8), Vector3(0, 0.9, 0.1), Vector3(0, 0, 1), 0.3, 0.05))
+	var grown := Cockpit.build(Cockpit.default_screens(), extra)
+	var grown_art = Cockpit.new(grown, Cockpit.default_screens(), extra)
+	check(grown_art.bind_errors.is_empty() and grown_art.fronds.size() == 5, "a fifth cockpit frond binds")
+	grown_art.animate(1.0, true, 0.0)
+	check(visible_count(evo_pivots(grown)) == 5, "all five cockpit fronds animate")
+	var short := Cockpit.new(grown, Cockpit.default_screens(), extra.slice(0, 3))
+	check(short.bind_errors.is_empty() and short.fronds.size() == 3, "a cockpit binder for fewer fronds binds those")
+	var missing := Cockpit.build()
+	check(not Cockpit.new(missing, Cockpit.default_screens(), extra).bind_errors.is_empty(), "a cockpit frond the builder never made is a bind error")
+	grown.free()
+	missing.free()
+
+
+func test_boss_ignores_unwritten_metadata() -> void:
+	# Nothing in the game writes "unfurl" or "hurt", so the art no longer reads them.
+	var boss := make("boss")
+	boss.set_meta("unfurl", 1.0)
+	boss.set_meta("hurt", 1.0)
+	models.animate_ship(boss, 0.0, false, 5.0)
+	check(near(float(prm(boss, "VaneL0/Mesh", "unfold")), 0.0), "the boss unfurls from its first frame, not from metadata")
+	check(prm(boss, "Body", "hurt") == null, "no hurt input is written")
+	boss.free()
+	var drone := make("enemy")
+	drone.set_meta("hurt", 1.0)
+	models.animate_ship(drone, 0.5, false, 1.0)
+	check(prm(drone, "Body", "hurt") == null, "no enemy hurt input is written")
+	drone.free()
+
+
+func test_teardown_leaves_no_orphans() -> void:
+	var baseline := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	var fresh = load("res://art/models.gd").new()
+	for kind in Models.ShipKind.values():
+		var ship: Node3D = fresh.make_ship(kind)
+		fresh.animate_ship(ship, 0.5, true, 1.0)
+		fresh.reset_ship(ship, false)
+		ship.free()
+	fresh = null
+	check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) == baseline, "building, resetting and freeing every kind leaves no orphan nodes")
 
 
 var started := false
