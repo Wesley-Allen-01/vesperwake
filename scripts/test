@@ -50,6 +50,7 @@ run restart godot_run --script res://tests/restart/restart_test.gd
 run smoke-pilot godot_run --script res://tests/smoke/pilot_test.gd
 run hud godot_run --script res://tests/hud/hud_test.gd
 run hud-speedlines godot_run --script res://tests/hud/speedline_test.gd
+run mesh godot_run --script res://tests/mesh/mesh_test.gd
 run menu-input godot_run -- --menu-input-test
 run python python3 -m unittest discover -s tests/python -v
 if [ "$quick" -eq 0 ]; then

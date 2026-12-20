@@ -33,6 +33,7 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | smoke-pilot | `scripts/godot --headless --script res://tests/smoke/pilot_test.gd` | The smoke pilot's own strictness: profiles, stages, styles, one-shot checkpoints, declared outcomes. |
 | hud | `scripts/godot --headless --script res://tests/hud/hud_test.gd` | HUD message and pulse timers driven through the HUD's event handlers: a repeated message slides in again, toggles pulse even when they cancel out in one frame, snapshots alone play no pulse. |
 | hud-speedlines | `scripts/godot --headless --script res://tests/hud/speedline_test.gd` | Boost speedlines follow the Motion blur setting: none with it Off, drawn with it On. |
+| mesh | `scripts/godot --headless --script res://tests/mesh/mesh_test.gd` | Indexed mesh topology, winding, normals, color and UV seams, and built ship, carrier and rock surfaces. |
 | menu-input | `scripts/godot --headless -- --menu-input-test` | Menu navigation with synthetic keyboard, pad and stick events through the real input stack. |
 | python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, the committed icon and hull tile, and the PR body check (`.github/scripts/pr_hygiene.py`). |
 | mission-smoke | `scripts/godot --headless -- --smoke-test` | The whole mission through the scripted pilot. Expect `SMOKE PASS`. |
