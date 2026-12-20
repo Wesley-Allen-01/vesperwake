@@ -85,6 +85,63 @@ func phase(name: String, secs: float, fx_script: Array = []) -> void:
 	var r := AudioServer.get_mix_rate()
 	out["phases"][name] = {"post_limiter": stats(post, r), "pre_limiter": stats(pre, r), "wall_s": snappedf((Time.get_ticks_msec()-t0)/1000.0, 0.01)}
 
+# Characterize live transitions and routing through the same calls gameplay makes.
+func check_live_mix() -> void:
+	var pad: AudioStreamPlayer = score.stem_player("pad")
+	var drums: AudioStreamPlayer = score.stem_player("drums")
+	var beat := 60.0 / 128.0
+	await wait_past_beat(pad, beat)
+	score.set_phase("combat")
+	if drums.playing: fail("combat started before the next beat")
+	var deadline := Time.get_ticks_msec() + 1000
+	while not drums.playing and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var offset := fposmod(pad.get_playback_position() + AudioServer.get_time_since_last_mix(), beat)
+	if not drums.playing or minf(offset, beat - offset) > 0.08:
+		fail("combat did not start on the next beat")
+
+	var boss_drums: AudioStreamPlayer = score.stem_player("boss_drums")
+	await wait_past_beat(pad, beat)
+	score.set_phase("boss")
+	score.set_phase("flight")
+	var post := []
+	var pre := []
+	await record(beat + 0.1, post, pre)
+	if boss_drums.playing: fail("immediate flight phase did not cancel queued boss")
+
+	var bus := AudioServer.get_bus_index("Music")
+	var baseline := AudioServer.get_bus_volume_db(bus)
+	score.play_fx("evolve", Vector3(0, 0, -10))
+	await record(0.08, post, pre)
+	if AudioServer.get_bus_volume_db(bus) >= baseline - 1.0: fail("evolve did not duck music")
+	await record(0.5, post, pre)
+	if not is_equal_approx(AudioServer.get_bus_volume_db(bus), baseline):
+		fail("music gain did not recover")
+
+	AudioServer.set_bus_mute(bus, true)
+	await record(1.0, post, pre) # let the preceding cue decay before measuring pan
+	for side in [-1.0, 1.0]:
+		cap_pre.clear_buffer()
+		pre.clear()
+		score.play_fx("shot", Vector3(side * 8.0, 0, -6))
+		await record(0.25, post, pre)
+		var energy := Vector2.ZERO
+		for f: Vector2 in pre:
+			energy += f * f
+		if side * (energy.y - energy.x) <= 0.1:
+			fail("spatial shot did not pan toward %s" % side)
+		await record(0.6, post, pre)
+	AudioServer.set_bus_mute(bus, false)
+
+func wait_past_beat(pad: AudioStreamPlayer, beat: float) -> void:
+	var deadline := Time.get_ticks_msec() + 1000
+	while Time.get_ticks_msec() < deadline:
+		var offset := fposmod(pad.get_playback_position() + AudioServer.get_time_since_last_mix(), beat)
+		if offset > beat * 0.2 and offset < beat * 0.5:
+			return
+		await get_tree().process_frame
+	fail("pad clock did not advance")
+
 func run() -> void:
 	# 1) wait for async load
 	var t0 := Time.get_ticks_msec()
@@ -112,6 +169,8 @@ func run() -> void:
 	out["stems"] = info
 	# discard startup audio
 	var junk := []; drain(cap_post, junk); drain(cap_pre, junk)
+
+	await check_live_mix()
 
 	var P := Vector3(0, 0, -20)
 	await phase("menu", 8.0, [[1.0, "ui", Vector3.ZERO], [3.0, "ui", Vector3.ZERO]])
@@ -155,6 +214,15 @@ func run() -> void:
 			last = pos
 		out["loops"][s] = {"wrapped": wrapped, "still_playing": p.playing}
 		p.stop()
+	score.play_fx("boss", Vector3(0, 0, -10))
+	score.shutdown()
+	var shutdown_post := []
+	var shutdown_pre := []
+	await record(0.15, shutdown_post, shutdown_pre)
+	shutdown_pre.clear()
+	await record(0.25, shutdown_post, shutdown_pre)
+	if shutdown_pre.is_empty() or stats(shutdown_pre, AudioServer.get_mix_rate())["peak"] > 0.0001:
+		fail("audio remained after shutdown")
 	check_results()
 	finish()
 
