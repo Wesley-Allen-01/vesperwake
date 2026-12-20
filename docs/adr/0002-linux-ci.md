@@ -9,8 +9,8 @@ Several agents now work in parallel and open their own PRs. Until now the only e
 ## Decision
 
 - **`test` workflow** (`.github/workflows/test.yml`) runs `scripts/test` on `ubuntu-24.04` for every PR and every push to `main`. It downloads the official Godot 4.8 Linux build, caches it, points `scripts/godot` at it through `GODOT_BIN`, installs Python 3 with numpy and Pillow, and imports the project before testing. All suites already run with `--headless`, which uses Godot's dummy renderer and audio driver, so Linux behaves like the Mac for these checks.
-- **`pr-hygiene` workflow** checks the PR body for `Closes #n` and a `## Review` section with `Reviewer:` and `Verdict: pass`. The review rule (author and reviewer from different model families) lives in AGENTS.md; this check makes it visible.
-- **A ruleset on `main`** requires a PR, requires both checks to pass on a branch that is up to date with `main`, and blocks force-pushes and deletion. It requires no approvals, because the owner is the only human and agents push as the owner's account.
+- **`pr-hygiene` workflow** validates what the PR body declares: a closing reference outside HTML comments, and one `## Review` section with one named `Reviewer:` and exactly one `Verdict: pass`. The owner's policy that author and reviewer come from different model families is stated in AGENTS.md. The check cannot prove the review happened, so whoever lands the PR confirms it was done on the current head.
+- **A ruleset on `main`**, enabled once this lands, requires a PR, requires both checks to pass on a branch that is up to date with `main`, and blocks force-pushes and deletion. It requires no approvals, because the owner is the only human and agents push as the owner's account.
 - Merge commits only. Head branches are deleted on merge.
 
 ## Why not a self-hosted runner on the Mac

@@ -4,7 +4,7 @@ Everything here is free, runs headless on the Mac and fails with a nonzero exit 
 
 ## CI
 
-Every PR and every push to `main` runs `scripts/test` on GitHub's Linux runners (`.github/workflows/test.yml`), with the official Godot 4.8 Linux build passed in through `GODOT_BIN`. A second check, `pr-hygiene`, requires `Closes #n` and a `## Review` section with `Reviewer:` and `Verdict: pass` in the PR body (see `.github/pull_request_template.md`). `main` only accepts PRs whose two checks pass on a branch that is up to date with `main`. The `--audio` fixture, performance and visuals are not covered by CI; check them on the Mac. See `docs/adr/0002-linux-ci.md`.
+Every PR and every push to `main` runs `scripts/test` on GitHub's Linux runners (`.github/workflows/test.yml`), with the official Godot 4.8 Linux build passed in through `GODOT_BIN`. A second check, `pr-hygiene`, validates the PR body: a `Closes #n` outside comments and a `## Review` section naming the reviewer with `Verdict: pass` (see `.github/pull_request_template.md`). It checks the declaration, not the review itself. A ruleset on `main` accepts only PRs whose two checks pass on a branch that is up to date with `main`. The `--audio` fixture, performance and visuals are not covered by CI; check them on the Mac. See `docs/adr/0002-linux-ci.md`.
 
 ## Prerequisites
 

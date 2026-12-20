@@ -6,8 +6,12 @@ project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 godot_bin="${GODOT_BIN:-$project_dir/.tools/Godot.app/Contents/MacOS/Godot}"
 
 if [ ! -x "$godot_bin" ]; then
-    printf '%s\n' 'Install the Godot 4.8 Apple Silicon editor as .tools/Godot.app.' >&2
-    printf '%s\n' 'https://godotengine.org/download/archive/4.8-stable/' >&2
+    if [ -n "${GODOT_BIN:-}" ]; then
+        printf 'GODOT_BIN is set to %s, which is not an executable Godot 4.8 binary.\n' "$GODOT_BIN" >&2
+    else
+        printf '%s\n' 'Install the Godot 4.8 Apple Silicon editor as .tools/Godot.app.' >&2
+        printf '%s\n' 'https://godotengine.org/download/archive/4.8-stable/' >&2
+    fi
     exit 1
 fi
 

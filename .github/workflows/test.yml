@@ -8,7 +8,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: test-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a PR cancels its stale run; every push to main keeps its own run.
+  group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -57,7 +58,8 @@ jobs:
         run: scripts/godot --headless --editor --import > import.log 2>&1 || (cat import.log; exit 1)
 
       - name: Run scripts/test
-        run: scripts/test 2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
+        # bash runs with -eo pipefail, so a failing scripts/test fails the step.
+        run: scripts/test 2>&1 | tee test.log
         shell: bash
 
       - name: Upload logs

@@ -25,6 +25,7 @@ Build one polished, replayable mission before expanding the campaign.
 - Start with Godot 4, Forward+ and Metal. Use Blender for original models and animation. Use free tools and appropriately licensed assets, and record attribution where required.
 - Test early on the target Mac with its 10-core GPU and 16 GB of unified memory. Measure frame times and memory use during both quiet flight and dense combat. Record the resolution and settings with results. Choose quality settings from measured performance.
 - Judge visuals in motion and in unedited gameplay captures from both cameras. Check silhouettes, lighting, HUD readability, and control response during the busiest effects.
+- Every PR is reviewed before it is opened by a model from the other family than its author (Claude and Codex review each other's work). Record the reviewer and verdict in the PR's `## Review` section. CI (`test` and `pr-hygiene`) must pass on a branch that is up to date with `main` before merging. See `docs/adr/0002-linux-ci.md`.
 - Before calling the milestone complete, launch the exported native macOS app outside the editor, play through the mission, and verify defeat, retry, victory, and replay. Report untested hardware or paths explicitly.
 
 ## Longer-term direction
