@@ -71,8 +71,8 @@ func reset(evolved: bool) -> void:
 	_has_frame = false
 
 
-# Advances the shared smoothing (throttle and evolution) and returns the clamped frame step.
-func _smooth(throttle: float, evolved: bool, time_s: float, throttle_rate: float) -> float:
+# Advances the shared smoothing of throttle and evolution.
+func _smooth(throttle: float, evolved: bool, time_s: float, throttle_rate: float) -> void:
 	if not _ev_seeded:
 		ev = 1.0 if evolved else 0.0
 		_ev_seeded = true
@@ -82,7 +82,6 @@ func _smooth(throttle: float, evolved: bool, time_s: float, throttle_rate: float
 	ev = move_toward(ev, 1.0 if evolved else 0.0, dt * EVOLVE_RATE)
 	_time = time_s
 	_has_frame = true
-	return dt
 
 
 func _find(path: String, type: String) -> Node:

@@ -413,7 +413,8 @@ func test_cockpit_attachments_and_screen_roles() -> void:
 	warm.free()
 	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", 0.9)
 	check(fresh.make_ship(Models.ShipKind.COCKPIT) == null, "the factory rejects a cockpit whose screen id does not equal its role")
-	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", null)
+	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", 0.0)
+	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenStatus") as GeometryInstance3D).set_instance_shader_parameter("screen_id", null)
 	check(fresh.make_ship(Models.ShipKind.COCKPIT) == null, "the factory rejects a cockpit whose screen id is unset")
 	fresh = null
 	var dup := Cockpit.build()

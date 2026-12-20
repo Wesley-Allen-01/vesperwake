@@ -198,11 +198,14 @@ func _init(cockpit: Node3D, screen_specs: Array[ScreenSpec] = default_screens(),
 	light = _light("DashLight")
 	for spec in screen_specs:
 		var screen := _geometry(spec.node_name())
-		if screen != null:
-			# Instance parameters should survive duplication; fail the bind if one does not.
-			if int(screen.get_instance_shader_parameter("screen_id")) != int(spec.role):
-				bind_errors.append("screen '%s' lost its role" % spec.node_name())
-			screens.append(screen)
+		if screen == null:
+			continue
+		# The shader picks content by this exact value, so it must equal the authored role.
+		var id = screen.get_instance_shader_parameter("screen_id")
+		if typeof(id) != TYPE_FLOAT or float(id) != float(spec.role):
+			bind_errors.append("screen '%s' has screen_id %s, expected %d" % [spec.node_name(), str(id), spec.role])
+			continue
+		screens.append(screen)
 	fronds = _bind_fronds(frond_specs)
 
 

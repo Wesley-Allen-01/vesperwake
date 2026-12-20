@@ -63,7 +63,7 @@ var pilot := Node3D.new()
 var exterior: Node3D
 var cockpit_view: Node3D
 var world
-var models
+var models := Models.new()
 var hud
 var score
 var smoke
@@ -143,8 +143,15 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	flight = load_flight(handling_name())
 	rng.seed = RNG_SEED
+	# The two views of the player's ship come first: if the factory rejects either, nothing else is built.
+	var views := new_ships_for_views()
+	if views.is_empty():
+		push_error("main.gd: the player's ship could not be built; quitting")
+		get_tree().quit(1)
+		return
+	exterior = views[0]
+	cockpit_view = views[1]
 	world = component("res://art/world.gd")
-	models = component("res://art/models.gd")
 	if world:
 		add_child(world)
 		if world.has_method("get_obstacles"):
@@ -176,14 +183,12 @@ func _ready() -> void:
 	speed_blur.material = material
 	speed_blur.visible = false
 	add_child(pilot)
-	exterior = new_ship(Models.ShipKind.PLAYER)
 	pilot.add_child(exterior)
 	camera.fov = 63.0
 	camera.near = 0.055
 	camera.far = 24000.0
 	add_child(camera)
 	camera.make_current()
-	cockpit_view = new_ship(Models.ShipKind.COCKPIT)
 	camera.add_child(cockpit_view)
 	cockpit_view.visible = false
 	hud = component("res://ui/hud.gd")
@@ -289,14 +294,35 @@ func component(path: String):
 	push_warning("No component at " + path)
 	return null
 
+# A ship from the factory, or null (with an error logged) when it rejects the build.
 func new_ship(kind: Models.ShipKind) -> Node3D:
-	if models:
-		return models.make_ship(kind)
-	return Node3D.new()
+	return models.make_ship(kind)
+
+# Builds `count` ships of one kind or none: a failure frees the ones already built.
+func new_ships(kind: Models.ShipKind, count: int) -> Array[Node3D]:
+	var ships: Array[Node3D] = []
+	for i in count:
+		var ship := new_ship(kind)
+		if ship == null:
+			for built in ships:
+				built.free()
+			return []
+		ships.append(ship)
+	return ships
+
+# The exterior ship and the cockpit, or an empty array if either cannot be built.
+func new_ships_for_views() -> Array[Node3D]:
+	var exterior_ship := new_ship(Models.ShipKind.PLAYER)
+	if exterior_ship == null:
+		return []
+	var cockpit_ship := new_ship(Models.ShipKind.COCKPIT)
+	if cockpit_ship == null:
+		exterior_ship.free()
+		return []
+	return [exterior_ship, cockpit_ship]
 
 func animate(node: Node3D, thrust: float, bonded: bool) -> void:
-	if models:
-		models.animate_ship(node, thrust, bonded, clock)
+	models.animate_ship(node, thrust, bonded, clock)
 
 func cue(kind: String, pos := Vector3.INF) -> void:
 	if score:
@@ -547,9 +573,8 @@ func reset_scene() -> void:
 		var value = RUN_DEFAULTS[field]
 		set(field, value.duplicate(true) if value is Dictionary or value is Array else value)
 	rng.seed = RNG_SEED
-	if models:
-		models.reset_ship(exterior, evolved)
-		models.reset_ship(cockpit_view, evolved)
+	models.reset_ship(exterior, evolved)
+	models.reset_ship(cockpit_view, evolved)
 	beacon.visible = false
 	camera.fov = 63.0
 
@@ -559,11 +584,16 @@ func enter_menu() -> void:
 	update_camera(0.0)
 
 func launch() -> void:
+	# Build the wingmen before anything changes, so a rejected ship leaves the game where it was.
+	var allies := new_ships(Models.ShipKind.PLAYER, 2)
+	if allies.is_empty():
+		push_error("main.gd: cannot launch, a wingman could not be built")
+		return
 	reset_scene()
 	change_phase("flight")
 	flight.launch()
 	for side in [-1, 1]:
-		var ally := new_ship(Models.ShipKind.PLAYER)
+		var ally := allies[0 if side < 0 else 1]
 		ally.scale = Vector3.ONE * 0.79
 		add_child(ally)
 		ally.position = Vector3(side * 18.0, 4, -27)
@@ -705,9 +735,9 @@ func navigate(dt: float) -> void:
 		if gate_timer <= 0.0:
 			gate_timer = -1.0
 			beacon.visible = false
-			change_phase("combat")
-			announce("Contacts emerging. Kestrels, break formation.", 3.3)
-			spawn_wave(1)
+			if spawn_wave(1):
+				change_phase("combat")
+				announce("Contacts emerging. Kestrels, break formation.", 3.3)
 		return
 	if leg >= BEACONS.size():
 		return
@@ -778,16 +808,23 @@ func bearing_text(spot: Vector3) -> String:
 		parts.append("dead ahead")
 	return range_text + "  " + ", ".join(parts)
 
-func spawn_wave(number: int) -> void:
-	wave = number
+# Returns false, and returns to the title, if the factory rejects a ship of the wave. The whole
+# wave is built before the wave number, phase or message change.
+func spawn_wave(number: int) -> bool:
 	var boss := number == 3
+	var count := 1 if boss else 3
+	var ships := new_ships(Models.ShipKind.BOSS if boss else Models.ShipKind.ENEMY, count)
+	if ships.is_empty():
+		push_error("main.gd: wave %d could not be built; returning to the title" % number)
+		enter_menu()
+		return false
+	wave = number
 	if boss:
 		change_phase("boss")
 		cue("boss")
 		announce("The brood heart emerges. Its armor is sealed. Read its tells.", 3.8)
-	var count := 1 if boss else 3
 	for i in count:
-		var node := new_ship(Models.ShipKind.BOSS if boss else Models.ShipKind.ENEMY)
+		var node := ships[i]
 		add_child(node)
 		var local := Vector3((i - 1) * 47.0, [8.0, -4.0, 16.0][i], -178.0 - i * 23.0)
 		if boss: local = Vector3(0, 12, -258)
@@ -817,6 +854,7 @@ func spawn_wave(number: int) -> void:
 		enemies.append(enemy)
 		fx.burst(node.position, 13.0 if boss else 4.5, Effects.SOLAR, true)
 	target = nearest_target()
+	return true
 
 func update_squad(dt: float) -> void:
 	ally_delay -= dt

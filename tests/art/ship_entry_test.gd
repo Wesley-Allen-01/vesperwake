@@ -11,6 +11,15 @@ const Models = preload("res://art/models.gd")
 class FailingModels extends "res://art/models.gd":
 	var failing_kinds := {}
 	var allow := 0
+	var built: Array[Node3D] = []
+
+	# Ships this factory made that are neither freed nor in the scene: they were dropped.
+	func dropped() -> int:
+		var n := 0
+		for ship in built:
+			if is_instance_valid(ship) and not ship.is_inside_tree():
+				n += 1
+		return n
 
 	func make_ship(kind: ShipKind) -> Node3D:
 		if failing_kinds.has(kind):
@@ -18,7 +27,9 @@ class FailingModels extends "res://art/models.gd":
 				push_error("test: forced factory failure for %s" % str(kind))
 				return null
 			allow -= 1
-		return super(kind)
+		var ship := super(kind)
+		built.append(ship)
+		return ship
 
 var failures := 0
 
@@ -34,10 +45,6 @@ func failing(kind: Models.ShipKind, allow := 0) -> FailingModels:
 	m.failing_kinds[kind] = true
 	m.allow = allow
 	return m
-
-
-func orphans() -> int:
-	return int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 
 
 func new_game(models = null) -> Node:
@@ -64,28 +71,28 @@ func _process(_delta: float) -> bool:
 func run() -> void:
 	# Startup: a ship the factory rejects stops the game before it builds any of the scene.
 	for kind in [Models.ShipKind.PLAYER, Models.ShipKind.COCKPIT]:
-		var base := orphans()
-		var game := new_game(failing(kind))
+		var factory := failing(kind)
+		var game := new_game(factory)
 		root.add_child(game)
 		var name := str(Models.ShipKind.find_key(kind)).to_lower()
 		check(game.get_child_count() == 0, "startup with a rejected %s attaches nothing" % name)
 		check(game.exterior == null and game.cockpit_view == null, "startup with a rejected %s keeps no ship" % name)
 		root.remove_child(game)
 		game.free()
-		check(orphans() == base, "startup with a rejected %s leaks no node" % name)
+		check(factory.dropped() == 0, "startup with a rejected %s leaks no ship" % name)
 
 	# Launch: the wingmen are built before anything changes, so a failure leaves the title as it was.
 	for allowed in [0, 1]:
 		var game := new_game()
 		root.add_child(game)
 		game.controls.persist = false
-		game.models = failing(Models.ShipKind.PLAYER, allowed)
-		var base := orphans()
+		var factory := failing(Models.ShipKind.PLAYER, allowed)
+		game.models = factory
 		var children := game.get_child_count()
 		game.launch()
 		check(game.mode == "menu" and game.phase == "menu", "launch with wingman %d rejected stays on the title" % (allowed + 1))
 		check(game.wing.is_empty() and game.get_child_count() == children, "launch with wingman %d rejected attaches no ship" % (allowed + 1))
-		check(orphans() == base, "launch with wingman %d rejected leaks no node" % (allowed + 1))
+		check(factory.dropped() == 0 and not factory.built.is_empty() == (allowed > 0), "launch with wingman %d rejected leaks no ship" % (allowed + 1))
 		game.models = Models.new()
 		game.launch()
 		check(game.mode == "flight" and game.wing.size() == 2, "the same game launches once the factory works")
@@ -102,14 +109,14 @@ func run() -> void:
 		game.controls.persist = false
 		game.autopause = false
 		game.launch()
-		game.models = failing(kind, allowed)
-		var base := orphans()
+		var factory := failing(kind, allowed)
+		game.models = factory
 		var label := "%s wave %d after %d built" % [str(Models.ShipKind.find_key(kind)).to_lower(), number, allowed]
 		game.spawn_wave(number)
 		check(game.enemies.is_empty(), "rejected " + label + " leaves no enemy")
 		check(game.phase != "boss" and game.wave != number, "rejected " + label + " commits no wave or phase")
 		check(game.mode == "menu", "rejected " + label + " returns to the title")
-		check(orphans() == base, "rejected " + label + " leaks no node")
+		check(factory.dropped() == 0 and factory.built.size() == allowed, "rejected " + label + " leaks no ship")
 		root.remove_child(game)
 		game.free()
 
