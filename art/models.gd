@@ -55,6 +55,17 @@ func make_ship(kind: String) -> Node3D:
 	return ship
 
 
+# Snaps a ship's remembered animation state to a fresh run. Without it, the smoothed evolution
+# value survives a restart and the new run opens with the ship still evolved.
+func reset_ship(ship: Node3D, evolved: bool) -> void:
+	if ship == null or not ship.has_meta("vesper_art"):
+		return
+	var art: Dictionary = ship.get_meta("vesper_art")
+	art["ev"] = 1.0 if evolved else 0.0
+	art.erase("thr")
+	art.erase("t")
+
+
 func animate_ship(ship: Node3D, throttle: float, evolved: bool, time: float) -> void:
 	if ship == null or not ship.has_meta("vesper_art"):
 		return

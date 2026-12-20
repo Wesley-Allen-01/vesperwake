@@ -25,6 +25,7 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | --- | --- | --- |
 | flight | `scripts/godot --headless --script res://tests/flight/flight_test.gd` | The flight module: tuning presets, settling, power cycle, evade, reset. |
 | aim | `scripts/godot --headless --script res://tests/aim/aim_test.gd` | Predictive aiming. With a locked, moving target, the HUD lead marker sits ahead of the target's motion. Reversing the lead offset in `intercept()` fails it. It also checks that killing the locked target releases the lock, so the next wave is not auto-locked. |
+| restart | `scripts/godot --headless --script res://tests/restart/restart_test.gd` | Dirty restart: evolve, fight, lock, announce and burn rng, then Restart mission and return to title. The first frame and first shot must match a fresh launch, including ship art, rng, gun side and message. |
 | smoke-pilot | `scripts/godot --headless --script res://tests/smoke/pilot_test.gd` | The smoke pilot's own strictness: profiles, stages, styles, one-shot checkpoints, declared outcomes. |
 | hud | `scripts/godot --headless --script res://tests/hud/hud_test.gd` | HUD message and pulse timers driven through the HUD's event handlers: a repeated message slides in again, toggles pulse even when they cancel out in one frame, snapshots alone play no pulse. |
 | hud-speedlines | `scripts/godot --headless --script res://tests/hud/speedline_test.gd` | Boost speedlines follow the Motion blur setting: none with it Off, drawn with it On. |
