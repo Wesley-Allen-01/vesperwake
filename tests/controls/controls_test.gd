@@ -1,0 +1,407 @@
+extends SceneTree
+# Binding capture, conflicts, labels and persistence (WCR-051, WCR-082), observed through InputMap, the
+# saved config file and the labels the player sees. It never reads the owner's user://flight.cfg: every
+# Controls instance here points at a temporary file.
+# Run: scripts/godot --headless --script res://tests/controls/controls_test.gd
+# Exits 0 on success and 1 when any check fails.
+
+const Controls = preload("res://gameplay/controls.gd")
+const LEGACY := "res://tests/controls/fixtures/legacy_flight.cfg"
+
+var failures := 0
+var path := ""
+
+func check(ok: bool, what: String) -> void:
+	print(("ok   " if ok else "FAIL ") + what)
+	if not ok: failures += 1
+
+# ---- event factories -------------------------------------------------------------------------------------------
+
+func key(code: int, pressed := true, echo := false) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	e.echo = echo
+	return e
+
+func mouse(button: int, pressed := true) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = pressed
+	return e
+
+func button(index: int, pressed := true) -> InputEventJoypadButton:
+	var e := InputEventJoypadButton.new()
+	e.button_index = index
+	e.pressed = pressed
+	return e
+
+func axis(index: int, value: float) -> InputEventJoypadMotion:
+	var e := InputEventJoypadMotion.new()
+	e.axis = index
+	e.axis_value = value
+	return e
+
+# ---- probes: what the game and the player observe --------------------------------------------------------------
+
+# Row of an action in the controls menu. The only place the test touches the table's layout.
+func row_of(controls, id: String) -> int:
+	for i in controls.ACTIONS.size():
+		if controls.ACTIONS[i][0] == id:
+			return i
+	return -1
+
+func key_event(controls, id: String) -> InputEvent:
+	return controls.bindings[row_of(controls, id)][0]
+
+func pad_event(controls, id: String) -> InputEvent:
+	return controls.bindings[row_of(controls, id)][1]
+
+func rebind(controls, id: String, event: InputEvent) -> bool:
+	controls.begin_rebind(row_of(controls, id), [])
+	return controls.capture(event)
+
+# A short, comparable description of an InputMap event, independent of the controls module.
+func describe(event: InputEvent) -> String:
+	if event is InputEventKey: return "key:%d" % event.physical_keycode
+	if event is InputEventMouseButton: return "mouse:%d" % event.button_index
+	if event is InputEventJoypadButton: return "pad:%d" % event.button_index
+	if event is InputEventJoypadMotion: return "axis:%d%s" % [event.axis, "+" if event.axis_value > 0.0 else "-"]
+	return "?"
+
+func map_of(id: String) -> Array:
+	var out := []
+	for event in InputMap.action_get_events(id):
+		out.append(describe(event))
+	out.sort()
+	return out
+
+func snapshot() -> Dictionary:
+	var out := {}
+	for id in DEFAULTS:
+		out[id] = map_of(id)
+	return out
+
+func fresh(file := path) -> Object:
+	Controls.save_path = file
+	return Controls.new()
+
+func reset_file() -> void:
+	DirAccess.remove_absolute(path)
+
+# ---- the independent oracle: the pre-refactor default bindings, written out by hand ----------------------------
+
+const DEFAULTS := {
+	"ahead": ["key:%d" % KEY_W, "axis:1-"], "back": ["key:%d" % KEY_S, "axis:1+"],
+	"left": ["key:%d" % KEY_A, "axis:0-"], "right": ["key:%d" % KEY_D, "axis:0+"],
+	"up": ["key:%d" % KEY_SPACE, "pad:%d" % JOY_BUTTON_DPAD_UP], "down": ["key:%d" % KEY_C, "pad:%d" % JOY_BUTTON_DPAD_DOWN],
+	"roll_l": ["key:%d" % KEY_Q, "pad:%d" % JOY_BUTTON_LEFT_SHOULDER], "roll_r": ["key:%d" % KEY_E, "pad:%d" % JOY_BUTTON_RIGHT_SHOULDER],
+	"aim_l": ["key:%d" % KEY_LEFT, "axis:2-"], "aim_r": ["key:%d" % KEY_RIGHT, "axis:2+"],
+	"aim_u": ["key:%d" % KEY_UP, "axis:3-"], "aim_d": ["key:%d" % KEY_DOWN, "axis:3+"],
+	"fire": ["mouse:%d" % MOUSE_BUTTON_LEFT, "axis:5+"], "boost": ["mouse:%d" % MOUSE_BUTTON_RIGHT, "axis:4+"],
+	"dodge": ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "drift": ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B],
+	"view": ["key:%d" % KEY_V, "pad:%d" % JOY_BUTTON_X], "power": ["key:%d" % KEY_R, "pad:%d" % JOY_BUTTON_Y],
+	"target": ["key:%d" % KEY_TAB, "pad:%d" % JOY_BUTTON_RIGHT_STICK],
+}
+# The order the player sees on the controls pages, and that the pause card and flight hints are built in.
+const ORDER := ["ahead", "back", "left", "right", "up", "down", "roll_l", "roll_r", "aim_l", "aim_r", "aim_u", "aim_d",
+	"fire", "boost", "dodge", "drift", "view", "power", "target"]
+
+func expect_default_map(what: String, boost_fallback := true) -> void:
+	var ok := true
+	for id in DEFAULTS:
+		var want: Array = DEFAULTS[id].duplicate()
+		if id == "boost" and boost_fallback:
+			want.append("key:%d" % KEY_B)
+		want.sort()
+		if map_of(id) != want:
+			ok = false
+			print("     ", id, " has ", map_of(id), " wanted ", want)
+	check(ok, what)
+
+# ---- checks ----------------------------------------------------------------------------------------------------
+
+func _initialize() -> void:
+	path = OS.get_temp_dir().path_join("vesperwake_controls_test_%d.cfg" % OS.get_process_id())
+	reset_file()
+	check(path != ProjectSettings.globalize_path("user://flight.cfg"), "test config is not the owner's flight.cfg")
+	defaults_and_order()
+	labels()
+	capture_keys_and_mouse()
+	capture_pad()
+	capture_axes()
+	axis_threshold()
+	cancel_and_ignored()
+	swaps()
+	boost_fallback()
+	persistence()
+	legacy_file()
+	reset_file()
+	unknown_axis_label()
+	quit(1 if failures > 0 else 0)
+
+func defaults_and_order() -> void:
+	var controls = fresh()
+	expect_default_map("defaults: InputMap holds the original keyboard, mouse, button, stick and trigger bindings")
+	var ids := []
+	for row in controls.ACTIONS:
+		ids.append(row[0])
+	check(ids == ORDER, "defaults: actions keep the original menu order")
+	var rows: Array = controls.rows()
+	check(rows.size() == 8 and rows[0] == "Thrust   W / LS Y−" and rows[1] == "Reverse   S / LS Y+", "defaults: first page shows Thrust and Reverse with their labels (%s)" % [rows.slice(0, 2)])
+	check(rows[5] == "Next page   1 / 4" and rows[6] == "Defaults" and rows[7] == "Back", "defaults: page footer is Next page 1 / 4, Defaults, Back")
+	var labels := []
+	for page in 4:
+		controls.page = page
+		for text in controls.rows().slice(0, 5 if page < 3 else 4):
+			labels.append(text.split("   ")[0])
+	check(labels == ["Thrust", "Reverse", "Strafe L", "Strafe R", "Ascend", "Descend", "Roll L", "Roll R", "Turn L", "Turn R",
+		"Pitch up", "Pitch down", "Fire", "Boost", "Evade", "Drift", "Camera", "Power", "Lock"], "defaults: pages list every action in order with its label (%s)" % [labels])
+
+func labels() -> void:
+	var controls = fresh()
+	var want := {
+		"A": button(JOY_BUTTON_A), "B": button(JOY_BUTTON_B), "X": button(JOY_BUTTON_X), "Y": button(JOY_BUTTON_Y),
+		"Back": button(JOY_BUTTON_BACK), "Guide": button(JOY_BUTTON_GUIDE), "Start": button(JOY_BUTTON_START),
+		"LS": button(JOY_BUTTON_LEFT_STICK), "RS": button(JOY_BUTTON_RIGHT_STICK), "LB": button(JOY_BUTTON_LEFT_SHOULDER),
+		"RB": button(JOY_BUTTON_RIGHT_SHOULDER), "Up": button(JOY_BUTTON_DPAD_UP), "Down": button(JOY_BUTTON_DPAD_DOWN),
+		"Left": button(JOY_BUTTON_DPAD_LEFT), "Right": button(JOY_BUTTON_DPAD_RIGHT), "Share": button(JOY_BUTTON_MISC1),
+		"P1": button(JOY_BUTTON_PADDLE1), "P2": button(JOY_BUTTON_PADDLE2), "P3": button(JOY_BUTTON_PADDLE3),
+		"P4": button(JOY_BUTTON_PADDLE4), "Touch": button(JOY_BUTTON_TOUCHPAD),
+		"LS X+": axis(JOY_AXIS_LEFT_X, 1.0), "LS X−": axis(JOY_AXIS_LEFT_X, -1.0),
+		"LS Y+": axis(JOY_AXIS_LEFT_Y, 1.0), "LS Y−": axis(JOY_AXIS_LEFT_Y, -1.0),
+		"RS X+": axis(JOY_AXIS_RIGHT_X, 1.0), "RS X−": axis(JOY_AXIS_RIGHT_X, -1.0),
+		"RS Y+": axis(JOY_AXIS_RIGHT_Y, 1.0), "RS Y−": axis(JOY_AXIS_RIGHT_Y, -1.0),
+		"LT": axis(JOY_AXIS_TRIGGER_LEFT, 1.0), "RT": axis(JOY_AXIS_TRIGGER_RIGHT, 1.0),
+		"LMB": mouse(MOUSE_BUTTON_LEFT), "RMB": mouse(MOUSE_BUTTON_RIGHT), "MMB": mouse(MOUSE_BUTTON_MIDDLE),
+		"Mouse 4": mouse(MOUSE_BUTTON_WHEEL_UP),
+	}
+	var bad := []
+	for text in want:
+		var got: String = controls.label_for(want[text])
+		if got != text: bad.append("%s != %s" % [got, text])
+	check(bad.is_empty(), "labels: every pad button, stick direction, trigger and mouse button reads correctly %s" % [bad])
+	check(controls.label_for(button(JOY_BUTTON_SDL_MAX + 40)) != "", "labels: an unknown pad button gets a fallback label")
+	check(Controls.pad_label(JOY_BUTTON_START) == "Start" and Controls.pad_label(99) == "Pad 99", "labels: pad_label names buttons and falls back")
+	check(controls.label_for(key(KEY_J)) == "J", "labels: a key reads as its name")
+
+func capture_keys_and_mouse() -> void:
+	var controls = fresh()
+	check(rebind(controls, "fire", key(KEY_J)), "capture: a key press is captured")
+	check(map_of("fire") == ["axis:5+", "key:%d" % KEY_J], "capture: Fire moved from the mouse button to J in InputMap (%s)" % [map_of("fire")])
+	check(controls.label_for(key_event(controls, "fire")) == "J", "capture: the controls row now shows J")
+	check(controls.rebinding < 0, "capture: capture mode ends after a binding")
+	var written := ConfigFile.new()
+	written.load(path)
+	var stored = written.get_value("fire", "0", null)
+	check(stored is InputEventKey and stored.physical_keycode == KEY_J, "capture: the binding is saved as soon as it is captured")
+	check(rebind(controls, "dodge", mouse(MOUSE_BUTTON_MIDDLE)), "capture: a mouse button is captured")
+	check(map_of("dodge") == ["mouse:%d" % MOUSE_BUTTON_MIDDLE, "pad:%d" % JOY_BUTTON_A], "capture: Evade moved to the middle mouse button")
+	check(controls.label_for(key_event(controls, "dodge")) == "MMB", "capture: the mouse binding is labelled MMB")
+	# Modifiers and the key's character do not leak into the binding: it is the physical key only.
+	var shifted := key(KEY_J)
+	shifted.shift_pressed = true
+	shifted.keycode = KEY_K
+	rebind(controls, "view", shifted)
+	check(map_of("view") == ["key:%d" % KEY_J, "pad:%d" % JOY_BUTTON_X], "capture: a key is bound by its physical code, not its modifiers (%s)" % [map_of("view")])
+	reset_file()
+
+func capture_pad() -> void:
+	var controls = fresh()
+	check(rebind(controls, "power", button(JOY_BUTTON_RIGHT_STICK)), "capture: a controller button is captured")
+	check(map_of("power") == ["key:%d" % KEY_R, "pad:%d" % JOY_BUTTON_RIGHT_STICK], "capture: Power's controller binding moved, its key stayed")
+	check(map_of("target") == ["key:%d" % KEY_TAB, "pad:%d" % JOY_BUTTON_Y], "capture: the displaced Lock took Power's old button (%s)" % [map_of("target")])
+	check(rebind(controls, "dodge", button(JOY_BUTTON_START)) == true and controls.rebinding < 0, "capture: Start cancels instead of binding")
+	check(map_of("dodge") == ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "capture: the cancelled row kept its binding")
+	reset_file()
+
+func capture_axes() -> void:
+	var controls = fresh()
+	controls.begin_rebind(row_of(controls, "ahead"), [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.79)) and controls.rebinding >= 0, "axis: a 0.79 deflection is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.79)) and controls.rebinding >= 0, "axis: a -0.79 deflection is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.0)) and controls.rebinding >= 0, "axis: a neutral stick is ignored")
+	check(controls.capture(axis(JOY_AXIS_RIGHT_X, 0.9)), "axis: a larger push is captured")
+	check(map_of("ahead") == ["axis:2+", "key:%d" % KEY_W], "axis: the positive direction is kept (%s)" % [map_of("ahead")])
+	check(controls.label_for(pad_event(controls, "ahead")) == "RS X+", "axis: the row shows RS X+")
+	check(map_of("aim_r") == ["axis:1-", "key:%d" % KEY_RIGHT], "axis: aim_r, which owned RS X+, took Thrust's old stick direction (%s)" % [map_of("aim_r")])
+	controls.begin_rebind(row_of(controls, "back"), [])
+	check(controls.capture(axis(JOY_AXIS_LEFT_X, -1.0)), "axis: full negative deflection is captured")
+	check(map_of("back") == ["axis:0-", "key:%d" % KEY_S], "axis: the negative direction is kept (%s)" % [map_of("back")])
+	check(controls.label_for(pad_event(controls, "back")) == "LS X−", "axis: the row shows LS X−")
+	rebind(controls, "drift", axis(JOY_AXIS_TRIGGER_LEFT, 1.0))
+	check(map_of("drift") == ["axis:4+", "key:%d" % KEY_F] and controls.label_for(pad_event(controls, "drift")) == "LT", "axis: a trigger is captured and labelled LT")
+	check(map_of("boost").has("pad:%d" % JOY_BUTTON_B), "axis: the displaced Boost took Drift's old button (%s)" % [map_of("boost")])
+	# A stick held when capture starts cannot become the binding until it returns to neutral.
+	controls.begin_rebind(row_of(controls, "view"), [JOY_AXIS_RIGHT_Y])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 1.0)) and controls.rebinding >= 0, "axis: a stick held at the start is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 0.2)) and controls.rebinding >= 0, "axis: returning to neutral does not bind")
+	check(controls.capture(axis(JOY_AXIS_RIGHT_Y, 1.0)), "axis: the same stick binds after it has been neutral")
+	check(map_of("view").has("axis:3+"), "axis: the released stick direction is bound to Camera")
+	reset_file()
+
+# The threshold is 0.8 exactly. A float32 event value of 0.8 is a hair above the double 0.8, so a naive
+# comparison binds it. These two fail on the original module.
+func axis_threshold() -> void:
+	var controls = fresh()
+	controls.begin_rebind(row_of(controls, "ahead"), [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.8)) and controls.rebinding >= 0, "axis threshold: exactly 0.8 is ignored")
+	controls.rebinding = -1
+	controls.begin_rebind(row_of(controls, "ahead"), [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.8)) and controls.rebinding >= 0, "axis threshold: exactly -0.8 is ignored")
+	reset_file()
+
+func cancel_and_ignored() -> void:
+	var controls = fresh()
+	var before := snapshot()
+	controls.begin_rebind(row_of(controls, "fire"), [])
+	check(controls.capture(key(KEY_ESCAPE)) and controls.rebinding < 0, "cancel: Esc ends capture")
+	controls.begin_rebind(row_of(controls, "fire"), [])
+	check(controls.capture(button(JOY_BUTTON_START)) and controls.rebinding < 0, "cancel: Start ends capture")
+	check(snapshot() == before, "cancel: nothing changed in InputMap")
+	check(not FileAccess.file_exists(path), "cancel: nothing was saved")
+	controls.begin_rebind(row_of(controls, "fire"), [])
+	var ignored := [key(KEY_J, false), key(KEY_J, true, true), mouse(MOUSE_BUTTON_LEFT, false), button(JOY_BUTTON_A, false),
+		InputEventMouseMotion.new(), InputEventScreenTouch.new()]
+	var all_ignored := true
+	for event in ignored:
+		if controls.capture(event) or controls.rebinding < 0: all_ignored = false
+	check(all_ignored, "ignored: releases, key echo, motion and unrelated events leave capture waiting")
+	check(snapshot() == before, "ignored: InputMap is untouched")
+	reset_file()
+
+func swaps() -> void:
+	var controls = fresh()
+	rebind(controls, "drift", key(KEY_W))
+	check(map_of("drift").has("key:%d" % KEY_W) and map_of("ahead").has("key:%d" % KEY_F) and not map_of("ahead").has("key:%d" % KEY_W),
+		"swap: claiming Thrust's key hands Thrust the old Drift key (%s / %s)" % [map_of("drift"), map_of("ahead")])
+	rebind(controls, "dodge", button(JOY_BUTTON_B))
+	check(map_of("dodge").has("pad:%d" % JOY_BUTTON_B) and map_of("drift").has("pad:%d" % JOY_BUTTON_A), "swap: controller buttons swap too")
+	rebind(controls, "fire", mouse(MOUSE_BUTTON_RIGHT))
+	check(map_of("fire").has("mouse:%d" % MOUSE_BUTTON_RIGHT) and map_of("boost").has("mouse:%d" % MOUSE_BUTTON_LEFT), "swap: mouse buttons swap")
+	var seen := {}
+	var unique := true
+	for id in DEFAULTS:
+		for text in map_of(id):
+			if text == "key:%d" % KEY_B: continue
+			var slot := "%s|%s" % [text.begins_with("key") or text.begins_with("mouse"), text]
+			if seen.has(slot): unique = false
+			seen[slot] = id
+	check(unique, "swap: after the swaps no input is bound to two actions")
+	reset_file()
+
+func boost_fallback() -> void:
+	var controls = fresh()
+	expect_default_map("fallback: B boosts by default")
+	rebind(controls, "drift", key(KEY_B))
+	var boost := map_of("boost")
+	check(not boost.has("key:%d" % KEY_B), "fallback: binding B to Drift removes it from Boost (%s)" % [boost])
+	check(map_of("drift") == ["key:%d" % KEY_B, "pad:%d" % JOY_BUTTON_B], "fallback: Drift owns B alone (%s)" % [map_of("drift")])
+	rebind(controls, "drift", key(KEY_F))
+	check(map_of("boost").has("key:%d" % KEY_B), "fallback: moving B away brings the Boost fallback back")
+	rebind(controls, "boost", key(KEY_B))
+	var b_events := 0
+	for event in InputMap.action_get_events("boost"):
+		if event is InputEventKey and event.physical_keycode == KEY_B: b_events += 1
+	check(b_events == 1, "fallback: Boost bound to B holds one B, not two (%d)" % b_events)
+	# Changing an unrelated binding must not re-add the fallback while another action owns B.
+	rebind(controls, "drift", key(KEY_B))
+	rebind(controls, "view", key(KEY_N))
+	var count := 0
+	for id in DEFAULTS:
+		for event in InputMap.action_get_events(id):
+			if event is InputEventKey and event.physical_keycode == KEY_B: count += 1
+	check(count == 1, "fallback: B stays on exactly one action after an unrelated rebind (%d)" % count)
+	controls.reset_controls()
+	expect_default_map("fallback: Defaults restores B on Boost")
+	reset_file()
+
+func persistence() -> void:
+	reset_file()
+	var controls = fresh()
+	check(not FileAccess.file_exists(path), "persist: a fresh instance does not write a file by itself")
+	rebind(controls, "fire", key(KEY_J))
+	rebind(controls, "ahead", axis(JOY_AXIS_RIGHT_X, -0.95))
+	rebind(controls, "drift", key(KEY_B))
+	rebind(controls, "power", mouse(MOUSE_BUTTON_MIDDLE))
+	controls.settings.sensitivity = 1.75
+	controls.settings.flashes = false
+	controls.save()
+	var map_before := snapshot()
+	var rows_before: Array = controls.rows()
+	var other = fresh()
+	check(snapshot() == map_before, "persist: a new instance restores InputMap exactly")
+	check(other.rows() == rows_before, "persist: a new instance restores the labels")
+	check(other.settings.sensitivity == 1.75 and other.settings.flashes == false and other.settings.blur == true, "persist: settings round-trip")
+	check(not map_of("boost").has("key:%d" % KEY_B), "persist: the boost fallback is still off when B is bound elsewhere")
+	other.reset_controls()
+	expect_default_map("persist: Defaults restores every binding")
+	var third = fresh()
+	expect_default_map("persist: Defaults was saved, so the next start is back to the defaults")
+	check(third.settings.sensitivity == 1.75, "persist: Defaults keeps the aim and comfort settings")
+	reset_file()
+	# An unreadable file falls back to the defaults.
+	var broken := FileAccess.open(path, FileAccess.WRITE)
+	broken.store_string("this is not a config [[[")
+	broken.close()
+	fresh()
+	expect_default_map("persist: a corrupt file falls back to the defaults")
+	reset_file()
+
+# A file written by the original controls module (tests/controls/fixtures/legacy_flight.cfg) must keep working.
+# It remaps Fire to J, Boost to B, Drift's pad to LB (swapping Roll L's to B), Thrust's pad to RS Y-
+# (swapping Pitch up's to LS Y-) and Strafe L's pad to LT (swapping Boost's to LS X-), with blur off and 150% aim.
+func legacy_file() -> void:
+	var controls = fresh(LEGACY)
+	var want := DEFAULTS.duplicate(true)
+	want["fire"][0] = "key:%d" % KEY_J
+	want["boost"] = ["key:%d" % KEY_B, "axis:0-"]
+	want["drift"][1] = "pad:%d" % JOY_BUTTON_LEFT_SHOULDER
+	want["roll_l"][1] = "pad:%d" % JOY_BUTTON_B
+	want["ahead"][1] = "axis:3-"
+	want["aim_u"][1] = "axis:1-"
+	want["left"][1] = "axis:4+"
+	var ok := true
+	for id in want:
+		var expected: Array = want[id].duplicate()
+		expected.sort()
+		if map_of(id) != expected:
+			ok = false
+			print("     ", id, " has ", map_of(id), " wanted ", expected)
+	check(ok, "legacy: the original flight.cfg loads into InputMap")
+	check(map_of("boost").count("key:%d" % KEY_B) == 1, "legacy: Boost bound to B holds one B")
+	check(controls.settings.blur == false and controls.settings.sensitivity == 1.5 and controls.settings.shake and controls.settings.flashes, "legacy: settings load")
+	check(controls.label_for(key_event(controls, "fire")) == "J" and controls.label_for(pad_event(controls, "left")) == "LT", "legacy: labels follow the loaded bindings")
+	# Saving writes the same layout: one section per action ID with keys "0" and "1", plus [settings].
+	var out := OS.get_temp_dir().path_join("vesperwake_controls_legacy_%d.cfg" % OS.get_process_id())
+	Controls.save_path = out
+	controls.save()
+	var original := ConfigFile.new()
+	original.load(LEGACY)
+	var written := ConfigFile.new()
+	written.load(out)
+	check(written.get_sections() == original.get_sections(), "legacy: saving keeps the section names")
+	var same := true
+	for section in original.get_sections():
+		if original.get_section_keys(section) != written.get_section_keys(section): same = false
+		for k in original.get_section_keys(section):
+			var a = original.get_value(section, k)
+			var b = written.get_value(section, k)
+			if a is InputEvent:
+				if not (b is InputEvent) or describe(a) != describe(b): same = false
+			elif a != b:
+				same = false
+	check(same, "legacy: saving keeps every key and value")
+	DirAccess.remove_absolute(out)
+	# A file with only some sections fills the rest from the defaults.
+	var partial := ConfigFile.new()
+	partial.set_value("fire", "0", key(KEY_J))
+	partial.save(path)
+	fresh()
+	check(map_of("fire") == ["axis:5+", "key:%d" % KEY_J] and map_of("dodge") == ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "legacy: a partial file keeps its entries and defaults the rest")
+
+# An axis outside the four sticks and two triggers indexes past the original module's label array.
+func unknown_axis_label() -> void:
+	var controls = fresh()
+	check(controls.label_for(axis(JOY_AXIS_SDL_MAX, 1.0)) != "" and controls.label_for(axis(JOY_AXIS_SDL_MAX, -1.0)) != "", "labels: an unknown axis gets a fallback label")

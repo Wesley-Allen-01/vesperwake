@@ -18,6 +18,7 @@ const ACTIONS = [
 ]
 const AXIS_ROWS = [0, 1, 2, 3, 8, 9, 10, 11, 12, 13]
 const SAVE_FILE = "user://flight.cfg"
+static var save_path := SAVE_FILE   # tests point this at a temporary file so the owner's flight.cfg is never touched
 const PAGE = 5
 var settings := {"shake": true, "blur": true, "flashes": true, "sensitivity": 1.0}
 var bindings := []
@@ -28,7 +29,7 @@ var _busy := {}       # axes held when capture began; ignored until they return 
 var saved := ConfigFile.new()
 
 func _init() -> void:
-	saved.load(SAVE_FILE)
+	saved.load(save_path)
 	for key in settings:
 		settings[key] = saved.get_value("settings", key, settings[key])
 	reset_controls(false)
@@ -87,7 +88,7 @@ func save() -> void:
 	for i in ACTIONS.size():
 		for slot in 2:
 			saved.set_value(ACTIONS[i][0], str(slot), bindings[i][slot])
-	saved.save(SAVE_FILE)
+	saved.save(save_path)
 
 # Start capturing a binding for row i. Axes already pushed (a held stick) cannot become the binding.
 func begin_rebind(i: int, held_axes := []) -> void:
