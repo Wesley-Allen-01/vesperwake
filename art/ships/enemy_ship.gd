@@ -27,30 +27,16 @@ const KEYS := [
 ]
 
 
-static func _key(t: float, f: int) -> float:
-	var n := KEYS.size()
-	var k := 0
-	while k < n - 2 and t > float(KEYS[k + 1][0]):
-		k += 1
-	var a: Array = KEYS[k]
-	var b: Array = KEYS[k + 1]
-	var u := clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0)
-	u = u * u * (3.0 - 2.0 * u) * 0.5 + u * 0.5
-	return lerpf(float(a[f]), float(b[f]), u)
-
-
 static func _z(t: float) -> float:
 	return lerpf(Z0, Z1, t)
 
 
 ## Point on the body surface; th = -PI/2 bottom, 0 right, PI/2 top.
 static func body_point(t: float, th: float) -> Vector3:
-	var c := cos(th)
-	var s := sin(th)
-	var ne := N_TOP if s >= 0.0 else N_BOT
-	var x := signf(c) * pow(absf(c), 2.0 / ne) * _key(t, 1)
-	var y := signf(s) * pow(absf(s), 2.0 / ne) * (_key(t, 2) if s >= 0.0 else _key(t, 3))
-	return Vector3(x, y, _z(t))
+	return Kit.superellipse_point(Vector3(0, 0, _z(t)),
+			Kit.profile_value(KEYS, t, Kit.ProfileColumn.HALF_WIDTH),
+			Kit.profile_value(KEYS, t, Kit.ProfileColumn.TOP_HEIGHT),
+			Kit.profile_value(KEYS, t, Kit.ProfileColumn.BOTTOM_DEPTH), N_TOP, N_BOT, th)
 
 
 static func _body(b) -> void:
@@ -59,15 +45,15 @@ static func _body(b) -> void:
 	var count := 28
 	for i in n + 1:
 		var t := float(i) / float(n)
-		rows.append(Kit.superellipse_ring(Vector3(0, 0, _z(t)), _key(t, 1), _key(t, 2), _key(t, 3), N_TOP, N_BOT, count))
+		rows.append(Kit.superellipse_ring(Vector3(0, 0, _z(t)), Kit.profile_value(KEYS, t, Kit.ProfileColumn.HALF_WIDTH), Kit.profile_value(KEYS, t, Kit.ProfileColumn.TOP_HEIGHT), Kit.profile_value(KEYS, t, Kit.ProfileColumn.BOTTOM_DEPTH), N_TOP, N_BOT, count))
 	var col := func(i: int, j: int, p: Vector3) -> Color:
 		var t := float(i) / float(n)
-		var g := 1.0 if p.y > -0.2 * _key(t, 3) else 0.0
+		var g := 1.0 if p.y > -0.2 * Kit.profile_value(KEYS, t, Kit.ProfileColumn.BOTTOM_DEPTH) else 0.0
 		var r := 0.0
 		if (j == count / 4 or j == 3 * count / 4) and t > 0.3 and t < 0.9 and i % 2 == 0:
 			r = 0.9
 		return Color(r, g, 0, 0)
-	Kit.grid(b, rows, true, Callable(), col)
+	Kit.grid(b, rows, Callable(), col)
 
 
 static func _plate(b, t0: float, t1: float) -> void:
@@ -105,7 +91,7 @@ static func _plate(b, t0: float, t1: float) -> void:
 		return radial if k < m else -radial
 	var col := func(i: int, _k: int, _p: Vector3) -> Color:
 		return Color(0.7 if i == nr - 2 else 0.0, 1.0, 0, 0)
-	Kit.grid(b, rows, true, hint, col)
+	Kit.grid(b, rows, hint, col)
 
 
 static func _mid_rim(ring: PackedVector3Array, m: int) -> PackedVector3Array:
@@ -130,7 +116,7 @@ static func _frill(b, s: float) -> void:
 	var col := func(_i: int, j: int, _p: Vector3) -> Color:
 		var x := (1.0 - cos(TAU * float(j) / float(count))) * 0.5
 		return Color(1.0 if x > 0.85 else 0.0, 0.6, x, 0.0)
-	Kit.grid(b, rows, true, Callable(), col)
+	Kit.grid(b, rows, Callable(), col)
 
 
 static func _arm(b, pts: PackedVector3Array, r0: float, club: bool, phase: float) -> void:
@@ -151,7 +137,7 @@ static func _arm(b, pts: PackedVector3Array, r0: float, club: bool, phase: float
 static func build() -> Node3D:
 	var ship := Node3D.new()
 	ship.name = "Cuttle"
-	var b = Kit.Builder.new()
+	var b = Kit.Builder.new("Cuttle body")
 	_body(b)
 	for r in [[0.28, 0.45], [0.40, 0.60], [0.55, 0.76], [0.70, 0.92]]:
 		_plate(b, float(r[0]), float(r[1]))
@@ -167,8 +153,9 @@ static func build() -> Node3D:
 		Kit.tube(b, brow, PackedFloat32Array([0.03, 0.06, 0.07, 0.07, 0.06, 0.05, 0.04, 0.03, 0.01]), 6,
 			func(_i, _j, _p): return Color(0, 1, 0, 0))
 	# arms
-	for k in 8:
-		var phi := TAU * float(k) / 8.0 + PI / 8.0
+	var arm_count := 8
+	for k in arm_count:
+		var phi := TAU * float(k) / float(arm_count) + PI / 8.0
 		var cs := Vector2(cos(phi), sin(phi))
 		var base := Vector3(cs.x * 0.22, cs.y * 0.18, -2.25)
 		var pts := Kit.sample_bez3(base, base + Vector3(cs.x * 0.35, cs.y * 0.3, -0.5),
@@ -194,10 +181,11 @@ static func build() -> Node3D:
 	Kit.lathe(b, sp, 14, Transform3D(), func(i, _j, _p): return Color(1.0 if i >= 3 else 0.0, 0.5, 0, 0))
 	var body := Kit.mesh_node(b.commit(Mat.bio()), "Body", ship)
 
-	var pb = Kit.Builder.new()
+	var pb = Kit.Builder.new("Cuttle plume")
 	var pr := PackedVector2Array()
-	for i in 11:
-		var u := float(i) / 10.0
+	var plume_segments := 10
+	for i in plume_segments + 1:
+		var u := float(i) / float(plume_segments)
 		pr.append(Vector2(0.16 * (1.0 + 0.4 * sin(u * PI)) * pow(1.0 - u, 0.7) + 0.002, u))
 	Kit.lathe(pb, pr, 12, Transform3D(), Callable(), true)
 	var plume := Kit.mesh_node(pb.commit(Mat.plume_bio()), "Plume", ship, false)
