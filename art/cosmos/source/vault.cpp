@@ -12,6 +12,7 @@
 #include <vector>
 #include "contract.h"
 using namespace std;
+static_assert(BAKE_CHANNELS==4,"the painter writes red, green, blue and the star mask");
 constexpr float pi=3.14159265359f;
 struct V {
     float x,y,z;

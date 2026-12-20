@@ -1,7 +1,8 @@
 """One definition of the values that the offline bakers and the shaders must agree on.
 
 contract.json holds the sun direction, the sky projection, the channel map of the carrier tile and
-the output file names. The bakers read it directly. Shaders cannot read JSON, so
+the output file names. The sky is equirectangular: u = atan(x, -z) / 2pi + 0.5, v = 0.5 - asin(y) / pi
+(vault.cpp paints it, heavens.gdshader samples it; the sky glare test checks they agree). The bakers read it directly. Shaders cannot read JSON, so
 `python3 contract.py` writes ../contract.gdshaderinc from it; a unit test fails when that file is stale.
 """
 import json
@@ -12,6 +13,10 @@ CONTRACT = json.loads((HERE / "contract.json").read_text())
 SKY = CONTRACT["sky"]
 PANELS = CONTRACT["panels"]
 SHADER_INCLUDE = HERE.parent / "contract.gdshaderinc"
+
+# vault.cpp writes red, green, blue and the star mask as four bytes per pixel.
+if SKY["bake_channels"] != 4 or SKY["star_mask_channel"] != 3:
+    raise SystemExit("contract.json: the sky bake is fixed at 4 channels with the star mask in channel 3")
 
 
 def shader_include():

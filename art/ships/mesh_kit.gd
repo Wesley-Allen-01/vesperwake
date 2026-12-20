@@ -11,6 +11,8 @@ extends RefCounted
 ##   bio shader:  r = glow, g = shell, b = sway weight, a = sway phase
 
 
+## Columns of a hull profile row. CHINE exists only in the player's HULL_KEYS; the enemy and boss rows have
+## the first four columns, so they must not read CHINE.
 enum ProfileColumn { TIME, HALF_WIDTH, TOP_HEIGHT, BOTTOM_DEPTH, CHINE }
 
 
@@ -59,6 +61,8 @@ class Builder:
 		for t in range(0, oi.size(), 3):
 			tri(base + oi[t], base + oi[t + 1], base + oi[t + 2])
 
+	## Malformed parts (no triangles or no material) push_error with the generator's name and return null.
+	## tests/mesh/mesh_test.gd validates every built ship, carrier and rock, and is the guard against a null here.
 	func commit(material: Material) -> ArrayMesh:
 		if idx.is_empty() or material == null:
 			push_error("%s: a mesh requires triangles and a material" % generator)
