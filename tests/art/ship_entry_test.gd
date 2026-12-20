@@ -120,5 +120,23 @@ func run() -> void:
 		root.remove_child(game)
 		game.free()
 
+	# A wave scheduled during flight is built inside step(): on a rejection the title's reset state
+	# must survive the rest of that same step.
+	var later := new_game()
+	root.add_child(later)
+	later.controls.persist = false
+	later.autopause = false
+	later.launch()
+	later.step(1.0 / 60.0)
+	later.models = failing(Models.ShipKind.ENEMY)
+	later.wave = 1
+	later.next_wave = 0.001
+	later.step(1.0 / 60.0)
+	check(later.mode == "menu" and later.enemies.is_empty() and later.wave == 0, "a rejected scheduled wave returns to the title")
+	check(later.ally_delay == 1.0, "the rest of the step does not touch the reset squad (ally_delay %s)" % str(later.ally_delay))
+	check(later.next_wave < 0.0 and later.mission_time == 0.0, "the reset mission clock and wave timer stay reset")
+	root.remove_child(later)
+	later.free()
+
 	print("PASS ship entry" if failures == 0 else "FAIL ship entry: %d" % failures)
 	quit(1 if failures > 0 else 0)

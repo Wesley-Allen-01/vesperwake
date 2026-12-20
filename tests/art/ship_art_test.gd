@@ -72,8 +72,17 @@ func screen_ids(cockpit: Node3D) -> Array:
 	return ids
 
 
+var pristine := {}
+
+
 func run() -> void:
 	models = load("res://art/models.gd").new()
+	# Shared materials are built with the first ship of a kind, so their uniforms are recorded here,
+	# before anything animates. A later change to a shared uniform, by any ship, fails the last check.
+	for kind in Models.ShipKind.values():
+		var ship: Node3D = models.make_ship(kind)
+		pristine[kind] = material_state(ship)
+		ship.free()
 	test_all_kinds_build()
 	test_player()
 	test_cockpit()
@@ -86,6 +95,7 @@ func run() -> void:
 	test_cockpit_attachments_and_screen_roles()
 	test_boss_ignores_unwritten_metadata()
 	test_teardown_leaves_no_orphans()
+	test_shared_materials_never_changed()
 	models = null
 	print("PASS ship art" if failures == 0 else "FAIL ship art: %d" % failures)
 	quit(1 if failures > 0 else 0)
@@ -468,6 +478,13 @@ func test_teardown_leaves_no_orphans() -> void:
 		ship.free()
 	fresh = null
 	check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) == baseline, "building, resetting and freeing every kind leaves no orphan nodes")
+
+
+func test_shared_materials_never_changed() -> void:
+	for kind in Models.ShipKind.values():
+		var ship: Node3D = models.make_ship(kind)
+		check(material_state(ship) == pristine[kind], "%s shared materials still hold their values from before any animation" % Models.ShipKind.find_key(kind))
+		ship.free()
 
 
 var started := false

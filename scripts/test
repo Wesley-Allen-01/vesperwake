@@ -50,6 +50,7 @@ run restart godot_run --script res://tests/restart/restart_test.gd
 run smoke-pilot godot_run --script res://tests/smoke/pilot_test.gd
 run ship-art godot_run --script res://tests/art/ship_art_test.gd
 run ship-entry godot_run --script res://tests/art/ship_entry_test.gd
+run ship-startup godot_run --script res://tests/art/startup_failure_test.gd
 run hud godot_run --script res://tests/hud/hud_test.gd
 run hud-speedlines godot_run --script res://tests/hud/speedline_test.gd
 run menu-input godot_run -- --menu-input-test
