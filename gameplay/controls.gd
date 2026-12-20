@@ -41,7 +41,11 @@ const PAGE = 5
 const DEADZONE := 0.17
 const CAPTURE_THRESHOLD := 0.8     # a stick must go past this to become a binding
 const HELD_THRESHOLD := 0.4        # a stick already past this when capture began must return below it first
-const FLOAT_SLACK := 0.000001      # event values are 32-bit, so 0.8 arrives a hair above the double 0.8
+# Event values are 32-bit floats, so a stick at 0.8 arrives as 0.800000011920929. The test is against the
+# threshold as the event stores it: exactly 0.8 is ignored, the next representable value above it binds.
+static var _threshold := PackedFloat32Array([CAPTURE_THRESHOLD])[0]
+# The keys of an action's section in flight.cfg. Fixed by the file format, not by the enum's order.
+const CONFIG_KEYS := {Slot.KEY: "0", Slot.PAD: "1"}
 
 const MOUSE_LABELS := {MOUSE_BUTTON_LEFT: "LMB", MOUSE_BUTTON_RIGHT: "RMB", MOUSE_BUTTON_MIDDLE: "MMB"}
 const STICK_LABELS := {JOY_AXIS_LEFT_X: "LS X", JOY_AXIS_LEFT_Y: "LS Y", JOY_AXIS_RIGHT_X: "RS X", JOY_AXIS_RIGHT_Y: "RS Y"}
@@ -71,6 +75,9 @@ class Binding extends RefCounted:
 		binding.code = code
 		binding.direction = direction
 		return binding
+
+	func slot() -> Slot:
+		return Slot.KEY if kind == Kind.KEY or kind == Kind.MOUSE_BUTTON else Slot.PAD
 
 	func to_event() -> InputEvent:
 		match kind:
@@ -109,6 +116,9 @@ class Action extends RefCounted:
 		action.default_pad = default_pad
 		action.reset()
 		return action
+
+	func copy() -> Action:
+		return Action.make(id, label, default_key, default_pad)
 
 	func reset() -> void:
 		key_event = default_key.to_event()
@@ -149,61 +159,108 @@ static func default_actions() -> Array[Action]:
 	]
 
 var settings := {"shake": true, "blur": true, "flashes": true, "sensitivity": 1.0}
-var actions: Array[Action] = []   # the only binding store; InputMap is rebuilt from it
 var page := 0
-var capturing: Action = null      # the action waiting for its next input, or null
+var _actions: Array[Action] = []   # the only binding store; InputMap is rebuilt from it. Consumers use the queries below.
+var _capturing: Action = null      # the action waiting for its next input
 var persist := true   # tests switch this off so they never write the owner's settings
 var _busy := {}       # axes held when capture began; ignored until they return to neutral
 var saved := ConfigFile.new()
 
 # `table` replaces the default action table. Tests use it to prove that row order does not matter.
 func _init(table: Array[Action] = []) -> void:
-	actions = table if not table.is_empty() else default_actions()
+	for entry in (table if not table.is_empty() else default_actions()):
+		_actions.append(entry.copy())
 	saved.load(save_path)
 	for key in settings:
 		settings[key] = saved.get_value("settings", key, settings[key])
 	reset_controls(false)
 
-func action(id: StringName) -> Action:
-	for candidate in actions:
+# ---- queries: IDs, labels and snapshots. Nothing here hands out the stored records. ----
+
+# Every action ID, in the order of the controls pages.
+func ids() -> Array[StringName]:
+	var result: Array[StringName] = []
+	for entry in _actions:
+		result.append(entry.id)
+	return result
+
+# A copy of the current binding in `slot`. Editing it changes nothing.
+func event_of(id: StringName, slot: Slot) -> InputEvent:
+	return _find(id).event_in(slot).duplicate()
+
+# What the player reads for the binding in `slot`, such as "W" or "LS Y−".
+func binding_label(id: StringName, slot: Slot) -> String:
+	return label_for(_find(id).event_in(slot))
+
+func is_capturing() -> bool:
+	return _capturing != null
+
+# The action waiting for input, or &"" when none is.
+func capturing_id() -> StringName:
+	return _capturing.id if _capturing != null else &""
+
+func page_count() -> int:
+	return ceili(float(_actions.size()) / PAGE)
+
+func next_page() -> void:
+	page = (page + 1) % page_count()
+
+# The action in row `index` of the current page, or &"" for the footer rows.
+func id_on_page(index: int) -> StringName:
+	var i := page * PAGE + index
+	return _actions[i].id if index >= 0 and index < PAGE and i < _actions.size() else &""
+
+func _find(id: StringName) -> Action:
+	for candidate in _actions:
 		if candidate.id == id:
 			return candidate
 	assert(false, "unknown action id " + id)
 	return null
 
-func is_capturing() -> bool:
-	return capturing != null
+# ---- changes: every one ends in rebuild_input_map(), so the bindings and InputMap cannot disagree. ----
 
 # Restore the defaults, or (restore = false) the saved bindings with defaults for anything missing or invalid.
 func reset_controls(restore := true) -> void:
-	for entry in actions:
+	for entry in _actions:
 		entry.reset()
 		if restore:
 			continue
 		for slot in [Slot.KEY, Slot.PAD]:
-			var stored = saved.get_value(entry.id, str(slot), null) if saved.has_section_key(entry.id, str(slot)) else null
-			if _fits(slot, stored):
-				entry.set_event(slot, stored)
+			var section: String = entry.id
+			var key: String = CONFIG_KEYS[slot]
+			var binding := _binding_of(saved.get_value(section, key, null)) if saved.has_section_key(section, key) else null
+			if binding != null and binding.slot() == slot:
+				entry.set_event(slot, binding.to_event())
 	rebuild_input_map()
 	if restore:
 		save()
 
-# True when `event` can be the binding of `slot`: a key or mouse button, or a controller button or axis.
-static func _fits(slot: Slot, event) -> bool:
-	if slot == Slot.KEY:
-		return (event is InputEventKey and event.physical_keycode != KEY_NONE) or event is InputEventMouseButton
-	return event is InputEventJoypadButton or event is InputEventJoypadMotion
+# The binding an event describes, or null when its payload is not a usable input: a key with no key, a mouse
+# button or controller button or axis out of range, a stick direction that is not exactly -1 or +1, a
+# non-event. Both loading flight.cfg and capture go through this.
+static func _binding_of(event) -> Binding:
+	if event is InputEventKey:
+		return Binding.key(event.physical_keycode) if event.physical_keycode > KEY_NONE else null
+	if event is InputEventMouseButton:
+		return Binding.mouse(event.button_index) if event.button_index >= MOUSE_BUTTON_LEFT and event.button_index <= MOUSE_BUTTON_XBUTTON2 else null
+	if event is InputEventJoypadButton:
+		return Binding.button(event.button_index) if event.button_index >= 0 and event.button_index < JOY_BUTTON_MAX else null
+	if event is InputEventJoypadMotion:
+		if event.axis < 0 or event.axis >= JOY_AXIS_MAX or not is_equal_approx(absf(event.axis_value), 1.0):
+			return null
+		return Binding.axis(event.axis, 1 if event.axis_value > 0.0 else -1)
+	return null
 
-# Make InputMap match the bindings exactly. The only place that writes it.
+# Make InputMap match the bindings exactly. The only place that writes it. InputMap gets its own copies.
 func rebuild_input_map() -> void:
-	for entry in actions:
+	for entry in _actions:
 		if not InputMap.has_action(entry.id):
 			InputMap.add_action(entry.id, DEADZONE)
 		InputMap.action_erase_events(entry.id)
-		InputMap.action_add_event(entry.id, entry.key_event)
-		InputMap.action_add_event(entry.id, entry.pad_event)
+		InputMap.action_add_event(entry.id, entry.key_event.duplicate())
+		InputMap.action_add_event(entry.id, entry.pad_event.duplicate())
 	# A trackpad cannot reliably hold both mouse buttons together, so B boosts unless another action owns it.
-	for entry in actions:
+	for entry in _actions:
 		if entry.key_event is InputEventKey and entry.key_event.physical_keycode == KEY_B:
 			return
 	var alternate := InputEventKey.new()
@@ -214,25 +271,14 @@ func save() -> void:
 	if not persist: return
 	for key in settings:
 		saved.set_value("settings", key, settings[key])
-	for entry in actions:
+	for entry in _actions:
 		for slot in [Slot.KEY, Slot.PAD]:
-			saved.set_value(entry.id, str(slot), entry.event_in(slot))
+			saved.set_value(entry.id, CONFIG_KEYS[slot], entry.event_in(slot))
 	saved.save(save_path)
 
-func page_count() -> int:
-	return ceili(float(actions.size()) / PAGE)
-
-func next_page() -> void:
-	page = (page + 1) % page_count()
-
-# The action in row `index` of the current page, or null for the footer rows.
-func action_on_page(index: int) -> Action:
-	var i := page * PAGE + index
-	return actions[i] if index >= 0 and index < PAGE and i < actions.size() else null
-
-# Start capturing a binding for `target`. Axes already pushed (a held stick) cannot become the binding.
-func begin_capture(target: Action, held_axes := []) -> void:
-	capturing = target
+# Start capturing a binding for `id`. Axes already pushed (a held stick) cannot become the binding.
+func begin_capture(id: StringName, held_axes := []) -> void:
+	_capturing = _find(id)
 	_busy.clear()
 	var axes: Array = held_axes
 	if axes.is_empty():
@@ -243,12 +289,16 @@ func begin_capture(target: Action, held_axes := []) -> void:
 	for axis in axes:
 		_busy[axis] = true
 
+func cancel_capture() -> void:
+	_capturing = null
+	_busy.clear()
+
 func rows() -> Array:
 	var result := []
-	for i in range(page * PAGE, mini((page + 1) * PAGE, actions.size())):
-		var entry: Action = actions[i]
+	for i in range(page * PAGE, mini((page + 1) * PAGE, _actions.size())):
+		var entry: Action = _actions[i]
 		var label := "%s   %s / %s" % [entry.label, label_for(entry.key_event), label_for(entry.pad_event)]
-		result.append("Press a key or pad input" if entry == capturing else label)
+		result.append("Press a key or pad input" if entry == _capturing else label)
 	result.append("Next page   %d / %d" % [page + 1, page_count()])
 	result.append("Defaults")
 	result.append("Back")
@@ -271,51 +321,45 @@ func label_for(event: InputEvent) -> String:
 static func pad_label(button: int) -> String:
 	return PAD_LABELS.get(button, "Pad %d" % button)
 
-# An event as a clean binding for one slot, or null when the event cannot be one (a release, key echo,
-# stick movement short of the threshold, motion, anything else). Returns the slot through `slot_out[0]`.
-static func _normalized(event: InputEvent, slot_out: Array) -> InputEvent:
-	var clean: InputEvent = null
-	if event is InputEventKey and event.pressed and not event.echo:
-		clean = Binding.key(event.physical_keycode).to_event()
-		slot_out[0] = Slot.KEY
-	elif event is InputEventMouseButton and event.pressed:
-		clean = Binding.mouse(event.button_index).to_event()
-		slot_out[0] = Slot.KEY
-	elif event is InputEventJoypadButton and event.pressed:
-		clean = Binding.button(event.button_index).to_event()
-		slot_out[0] = Slot.PAD
-	elif event is InputEventJoypadMotion and absf(event.axis_value) - CAPTURE_THRESHOLD > FLOAT_SLACK:
-		clean = Binding.axis(event.axis, 1 if event.axis_value > 0.0 else -1).to_event()
-		slot_out[0] = Slot.PAD
-	return clean
+# The binding a captured event asks for, or null when it cannot be one: a release, key echo, a stick at or
+# below the threshold, motion, or a payload that is not a usable input (see _binding_of).
+static func _captured(event: InputEvent) -> Binding:
+	if event is InputEventJoypadMotion:
+		if absf(event.axis_value) <= _threshold:
+			return null
+		var unit := InputEventJoypadMotion.new()   # the direction only: a stick bound at 0.9 is bound at 1.0
+		unit.axis = event.axis
+		unit.axis_value = signf(event.axis_value)
+		return _binding_of(unit)
+	elif not (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton) or not event.pressed:
+		return null
+	elif event is InputEventKey and event.echo:
+		return null
+	return _binding_of(event)
 
 # Feed one input event while capturing. Returns true when the event ended the capture (bound or cancelled).
 func capture(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in MenuNav.keys["pause"]:
-		return _cancel_capture()
+		cancel_capture()
+		return true
 	if event is InputEventJoypadButton and event.pressed and event.button_index == MenuNav.pad["pause"]:
-		return _cancel_capture()
+		cancel_capture()
+		return true
 	if event is InputEventJoypadMotion and _busy.has(event.axis):
 		if absf(event.axis_value) < HELD_THRESHOLD:
 			_busy.erase(event.axis)
 		return false
-	var slot_out := [Slot.KEY]
-	var clean := _normalized(event, slot_out)
-	if clean == null:
+	var binding := _captured(event)
+	if binding == null or _capturing == null:
 		return false
-	var slot: Slot = slot_out[0]
+	var slot := binding.slot()
+	var clean := binding.to_event()
 	# Swap duplicate bindings to keep every action usable.
-	for other in actions:
-		if other != capturing and clean.is_match(other.event_in(slot), true):
-			other.set_event(slot, capturing.event_in(slot))
-	capturing.set_event(slot, clean)
-	capturing = null
-	_busy.clear()
+	for other in _actions:
+		if other != _capturing and clean.is_match(other.event_in(slot), true):
+			other.set_event(slot, _capturing.event_in(slot))
+	_capturing.set_event(slot, clean)
+	cancel_capture()
 	rebuild_input_map()
 	save()
-	return true
-
-func _cancel_capture() -> bool:
-	capturing = null
-	_busy.clear()
 	return true

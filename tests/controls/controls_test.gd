@@ -47,13 +47,13 @@ func axis(index: int, value: float) -> InputEventJoypadMotion:
 
 # Rebinding helpers. Actions are looked up by ID, never by row.
 func key_event(controls, id: String) -> InputEvent:
-	return controls.action(id).key_event
+	return controls.event_of(id, Controls.Slot.KEY)
 
 func pad_event(controls, id: String) -> InputEvent:
-	return controls.action(id).pad_event
+	return controls.event_of(id, Controls.Slot.PAD)
 
 func begin(controls, id: String, held := []) -> void:
-	controls.begin_capture(controls.action(id), held)
+	controls.begin_capture(id, held)
 
 func rebind(controls, id: String, event: InputEvent) -> bool:
 	begin(controls, id)
@@ -148,8 +148,8 @@ func defaults_and_order() -> void:
 	var controls = fresh()
 	expect_default_map("defaults: InputMap holds the original keyboard, mouse, button, stick and trigger bindings")
 	var ids := []
-	for entry in controls.actions:
-		ids.append(str(entry.id))
+	for id in controls.ids():
+		ids.append(str(id))
 	check(ids == ORDER, "defaults: actions keep the original menu order")
 	var rows: Array = controls.rows()
 	check(rows.size() == 8 and rows[0] == "Thrust   W / LS Y−" and rows[1] == "Reverse   S / LS Y+", "defaults: first page shows Thrust and Reverse with their labels (%s)" % [rows.slice(0, 2)])
@@ -250,7 +250,7 @@ func axis_threshold() -> void:
 	var controls = fresh()
 	begin(controls, "ahead", [])
 	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.8)) and controls.is_capturing(), "axis threshold: exactly 0.8 is ignored")
-	controls.capturing = null
+	controls.cancel_capture()
 	begin(controls, "ahead", [])
 	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.8)) and controls.is_capturing(), "axis threshold: exactly -0.8 is ignored")
 	reset_file()
@@ -418,7 +418,7 @@ func shuffled_table() -> void:
 	table.reverse()
 	var controls = Controls.new(table)
 	expect_default_map("shuffled: defaults and the boost fallback do not depend on row order")
-	check(controls.actions[0].id == &"target" and controls.rows()[0].begins_with("Lock"), "shuffled: the menu follows the table order")
+	check(controls.ids()[0] == &"target" and controls.rows()[0].begins_with("Lock"), "shuffled: the menu follows the table order")
 	rebind(controls, "drift", key(KEY_B))
 	check(not map_of("boost").has("key:%d" % KEY_B) and map_of("drift").has("key:%d" % KEY_B), "shuffled: B moves off Boost when another action claims it")
 	rebind(controls, "left", axis(JOY_AXIS_RIGHT_X, 0.9))
@@ -487,7 +487,7 @@ func malformed_payloads() -> void:
 		event.set("pressed", true) if not (event is InputEventJoypadMotion) else null
 		begin(controls, "drift")
 		check(not controls.capture(event) and controls.is_capturing(), "malformed capture: %s is ignored" % name)
-		controls.capturing = null
+		controls.cancel_capture()
 	check(map_of("drift") == ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B], "malformed capture: nothing was bound")
 	# Legitimate bindings with no special label still load and keep a readable fallback.
 	var odd_mouse := InputEventMouseButton.new()
@@ -533,15 +533,15 @@ func encapsulation() -> void:
 	if controls.has_method("event_of"):
 		var before := snapshot()
 		var rows_before: Array = controls.rows()
-		var fire_key: InputEvent = controls.event_of(&"fire", 0)
+		var fire_key: InputEvent = controls.event_of(&"fire", Controls.Slot.KEY)
 		fire_key.button_index = MOUSE_BUTTON_MIDDLE
-		var fire_pad: InputEvent = controls.event_of(&"fire", 1)
+		var fire_pad: InputEvent = controls.event_of(&"fire", Controls.Slot.PAD)
 		fire_pad.axis = JOY_AXIS_LEFT_X
 		check(snapshot() == before and controls.rows() == rows_before, "encapsulation: editing a returned snapshot changes neither InputMap nor the labels")
-		check(controls.event_of(&"fire", 0).button_index == MOUSE_BUTTON_LEFT, "encapsulation: the stored binding is unaffected by the snapshot edit")
+		check(controls.event_of(&"fire", Controls.Slot.KEY).button_index == MOUSE_BUTTON_LEFT, "encapsulation: the stored binding is unaffected by the snapshot edit")
 		var live: InputEvent = InputMap.action_get_events("fire")[0]
 		live.set("button_index", MOUSE_BUTTON_MIDDLE) if live is InputEventMouseButton else null
-		check(controls.event_of(&"fire", 0).button_index == MOUSE_BUTTON_LEFT, "encapsulation: editing InputMap's event does not alter the stored binding")
+		check(controls.event_of(&"fire", Controls.Slot.KEY).button_index == MOUSE_BUTTON_LEFT, "encapsulation: editing InputMap's event does not alter the stored binding")
 	reset_file()
 
 func config_slot_keys() -> void:

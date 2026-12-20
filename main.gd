@@ -383,7 +383,7 @@ func choose(index: int) -> void:
 					controls.next_page()
 					selected = 0
 				else:
-					controls.begin_capture(controls.action_on_page(index))
+					controls.begin_capture(controls.id_on_page(index))
 				return
 			if index == 0:
 				mapping = true

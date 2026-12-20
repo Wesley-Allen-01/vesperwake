@@ -29,8 +29,8 @@ const CARD_ENTRIES = [
 # Snapshot for the HUD: keyboard/mouse label per action id, the aim-key text and the menu prompts.
 static func labels(controls) -> Dictionary:
 	var keys := {}
-	for entry in controls.actions:
-		keys[entry.id] = controls.label_for(entry.key_event).to_upper()
+	for id in controls.ids():
+		keys[id] = controls.binding_label(id, Controls.Slot.KEY).to_upper()
 	var aim := []
 	for id in Controls.AIM:
 		aim.append(keys[id])
@@ -109,7 +109,7 @@ static func pad_entries(controls) -> Array:
 		var labels := []
 		for id in pair.slice(0, 2):
 			if id == &"": continue
-			var text: String = controls.label_for(controls.action(id).pad_event).trim_suffix("+").trim_suffix("−")
+			var text: String = controls.binding_label(id, Controls.Slot.PAD).trim_suffix("+").trim_suffix("−")
 			if not labels.has(text): labels.append(text)
 		rows.append([labels, pair[2]])
 	rows.append([[_pad(MenuNav.pad["pause"])], "PAUSE / BACK"])
