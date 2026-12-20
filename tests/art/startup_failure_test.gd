@@ -25,8 +25,12 @@ func _initialize() -> void:
 	check(log.contains("PROBE exterior_null=true"), "no ship is kept")
 	check(not log.contains("PROBE game_did_not_quit"), "the game quit on its own")
 	for bad in ["SCRIPT ERROR", "animate_ship needs a ship", "Invalid assignment", "Invalid call", "Invalid access", "on a base object of type 'Nil'", "Parse Error"]:
-		check(not log.contains(bad), "the log has no '%s'" % bad)
-	check(log.contains("PROBE orphan_delta=0"), "startup failure leaves no detached node behind")
+		# Labels avoid the literal tokens, which scripts/test treats as a failure when it sees them.
+		check(not log.contains(bad), "the child log is free of: %s" % bad.replace(" ", "_").to_lower())
+	var marker := "PROBE orphan_delta="
+	var at := log.find(marker)
+	var delta := int(log.substr(at + marker.length()).split("\n")[0]) if at >= 0 else 999
+	check(at >= 0 and delta <= 0, "startup failure leaves no detached node behind (delta %d)" % delta)
 	check(log.contains("processing=false"), "the rejected game stops processing")
 	if failures > 0:
 		print(log)

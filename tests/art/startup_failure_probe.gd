@@ -45,6 +45,7 @@ func _process(_delta: float) -> bool:
 
 func _finalize() -> void:
 	# Release the factory so its templates are freed; what remains detached belongs to the game.
-	game.models = null
+	if is_instance_valid(game):
+		game.models = null
 	factory = null
 	print("PROBE orphan_delta=", orphans() - orphans_before)
