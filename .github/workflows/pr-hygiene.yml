@@ -1,5 +1,6 @@
 # Checks that a PR body links its issue and records a passing review from the other model family.
 # It validates what the body declares; whoever lands the PR still confirms the review happened on the current head.
+# The rules live in .github/scripts/pr_hygiene.py (tested by tests/python/test_pr_hygiene.py).
 # Template: .github/pull_request_template.md. Editing the body reruns this check only.
 name: pr-hygiene
 
@@ -7,74 +8,26 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   pr-hygiene:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install markdown-it-py
+        run: python -m pip install markdown-it-py==4.4.0
+
       - name: Check PR body
         env:
           BODY: ${{ github.event.pull_request.body }}
-        shell: python
-        run: |
-          import os, re, sys
-
-          # Ignore HTML comments (the template's instructions) and fenced code blocks (examples), keeping line breaks.
-          body = (os.environ.get("BODY") or "").replace("\r\n", "\n")
-          body = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), body, flags=re.S)
-          lines, fence = [], None
-          for line in body.split("\n"):
-              m = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-              if fence is None and m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-                  fence = m.group(1)
-                  line = ""
-              elif fence is not None:
-                  if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
-                      fence = None
-                  line = ""
-              lines.append(line)
-          body = "\n".join(lines)
-          errors = []
-
-          if not re.search(r"(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#\d+\b", body):
-              errors.append("PR body needs a closing reference such as 'Closes #<issue>'.")
-
-          # The section starts at a level 2 heading that is exactly "Review" and ends at the next level 1 or 2 heading,
-          # ATX ("# x", "## x") or Setext (a line of "=" or "-" under text).
-          heading = re.compile(r"^ {0,3}##[ \t]+review([ \t]+#+)?[ \t]*$", re.I)
-          atx_end = re.compile(r"^ {0,3}#{1,2}([ \t]|$)")
-          setext_end = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
-          starts = [i for i, line in enumerate(lines) if heading.match(line)]
-          if len(starts) != 1:
-              errors.append("PR body needs exactly one '## Review' section.")
-          else:
-              review = []
-              for line in lines[starts[0] + 1:]:
-                  if atx_end.match(line):
-                      break
-                  if setext_end.match(line) and review and review[-1].strip():
-                      review.pop()
-                      break
-                  review.append(line)
-
-              def field(name):
-                  pattern = re.compile(rf"^[ \t]*[-*]?[ \t]*\**{name}\**:[ \t]*(.*?)[ \t]*$", re.I)
-                  return [m.group(1) for m in map(pattern.match, review) if m]
-
-              def plain(value):
-                  return re.sub(r"^[*_`]+|[*_`]+$", "", value).strip().lower()
-
-              reviewers = field("reviewer")
-              placeholders = {"", "pending", "tbd", "todo", "none", "n/a", "<model>"}
-              if len(reviewers) != 1 or plain(reviewers[0]) in placeholders or plain(reviewers[0]).startswith("<"):
-                  errors.append("The Review section needs one 'Reviewer: <model>' line naming the reviewing model.")
-
-              verdicts = field("verdict")
-              if len(verdicts) != 1 or plain(verdicts[0]) != "pass":
-                  errors.append("The Review section needs exactly one 'Verdict: pass' line.")
-
-          for error in errors:
-              print(f"::error::{error}")
-          sys.exit(1 if errors else 0)
+        run: python .github/scripts/pr_hygiene.py
