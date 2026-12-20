@@ -68,7 +68,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-008 | The HUD reads the boolean motion-blur setting as a float, so speedlines ignore it | high | Confirmed | SO | ui/hud.gd:828 | fixed (PR #23) | #6 |
 | WCR-009 | The audio fixture records failures but always exits 0 | high | Confirmed | CT | tests/audio/fixture/main.gd:150 | fixed (PR #27) | #7 |
 | WCR-010 | The controls table is positional: magic row numbers, signed-int encoding, `apply(13)` | medium | Confirmed | IT, SE, SS, SV, IS | gameplay/controls.gd:5 | open | #14 |
-| WCR-011 | Audio FX and MIX tables are positional arrays tied to stem order | medium | Confirmed | IT, SE, SS | sound/score.gd:11 | fixed (issue #16, PR pending) | #16 |
+| WCR-011 | Audio FX and MIX tables are positional arrays tied to stem order | medium | Confirmed | IT, SE, SS | sound/score.gd:11 | fixed (PR #39) | #16 |
 | WCR-012 | Per-ship "art" Dictionary is an untyped record shared across files | medium | Confirmed | IT | art/models.gd:44 | open | #15 |
 | WCR-013 | Bolts, sparks, obstacles, stats and beacons are anonymous Dictionaries | medium | Confirmed | IT | main.gd:1148 | open | #21 |
 | WCR-014 | Game flow is an implicit string state machine over `mode`, `phase`, `options_from` | medium | Likely | IS, SE | main.gd:273 | open | #19 |
@@ -83,7 +83,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-023 | Ship kind tags are repeated strings, and an invalid kind builds an empty node | medium | Confirmed | SE, SO | art/models.gd:25 | open | #15 |
 | WCR-024 | Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim` | medium | Confirmed | SE | main.gd:909 | open | #13 |
 | WCR-025 | Boss attack properties are spread across keyed lookups by attack name | medium | Confirmed | SE, SS | main.gd:941 | open | #13 |
-| WCR-026 | Sound cue and phase typos are dropped silently | medium | Confirmed | SE, SO | sound/score.gd:135 | fixed (issue #16, PR pending) | #16 |
+| WCR-026 | Sound cue and phase typos are dropped silently | medium | Confirmed | SE, SO | sound/score.gd:135 | fixed (PR #39) | #16 |
 | WCR-027 | Smoke stages accept unchecked transition names | medium | Confirmed | SE | gameplay/smoke.gd:75 | fixed (PR #26) | #12 |
 | WCR-028 | Menu and rebind prompts repeat the input definitions | medium | Confirmed | SS | ui/hud.gd:688 | fixed (PR #25) | #10 |
 | WCR-029 | The Veil Gate identity is tied to the third beacon | medium | Confirmed | SS | main.gd:219 | open | #20 |
@@ -100,7 +100,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-040 | Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped | medium | Confirmed | SS, SO | art/ships/player_ship.gd:264 | open | #15 |
 | WCR-041 | Cockpit screen roles are positional IDs shared with a shader fallback | medium | Confirmed | SS, SE | art/ships/cockpit.gd:101 | open | #15 |
 | WCR-042 | Mesh placement and shading repeat geometry algorithms | medium | Confirmed | SS | art/ships/enemy_ship.gd:30 | open | #17 |
-| WCR-043 | Generated audio inventory and tempo are defined separately in generators and runtime | medium | Confirmed | SS | sound/score.gd:9 | fixed (issue #16, PR pending) | #16 |
+| WCR-043 | Generated audio inventory and tempo are defined separately in generators and runtime | medium | Confirmed | SS | sound/score.gd:9 | fixed (PR #39) | #16 |
 | WCR-044 | Music progression splits chord and bass roots into parallel tables | medium | Confirmed | SS | sound/tools/music.py:9 | open | #17 |
 | WCR-045 | Sky bake and shader independently encode the projection and sun | medium | Confirmed | SS | art/cosmos/heavens.gdshader:3 | open | #17 |
 | WCR-046 | Export scripts and presets duplicate paths and version choices | medium | Confirmed | SS | scripts/export-mac.sh:5 | open | #21 |
@@ -121,7 +121,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-061 | Unknown or alternate smoke pilot profiles pass on either outcome | medium | Confirmed | CT, SE | gameplay/smoke.gd:149 | fixed (PR #26) | #12 |
 | WCR-062 | HUD projection and layout have no geometric or visual assertions | medium | Confirmed | CT | ui/hud.gd:974 | open | #18 |
 | WCR-063 | Camera and accessibility settings lack observable tests | medium | Confirmed | CT | main.gd:1237 | open | #21 |
-| WCR-064 | Audio diagnostics depend on score internals and skip live mixing rules | medium | Confirmed | CT | tests/audio/fixture/main.gd:76 | fixed (issue #16, PR pending) | #16 |
+| WCR-064 | Audio diagnostics depend on score internals and skip live mixing rules | medium | Confirmed | CT | tests/audio/fixture/main.gd:76 | fixed (PR #39) | #16 |
 | WCR-065 | Shared mesh generation has no topology tests | medium | Confirmed | CT | art/ships/mesh_kit.gd:21 | open | #17 |
 | WCR-066 | Ship animation and per-instance material contracts are untested | medium | Confirmed | CT | art/models.gd:58 | open | #15 |
 | WCR-067 | Native export safety paths lack a regression fixture | medium | Confirmed | CT | scripts/export-mac.sh:15 | open | #21 |
@@ -131,14 +131,14 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-071 | HUD derives evolved, drift and camera edges from boolean snapshots | low | Confirmed | IE | ui/hud.gd:166 | fixed (PR #24) | #11 |
 | WCR-072 | Smoke test rebuilds "core exposed" edges by polling flags | low | Likely | IE | gameplay/smoke.gd:249 | fixed (PR #26) | #12 |
 | WCR-073 | Cockpit view is three variables kept in sync by hand | low | Confirmed | IS | main.gd:419 | open | #21 |
-| WCR-074 | Score `phase` means "requested", and per-stem state is parallel arrays | low | Smell | IS | sound/score.gd:113 | fixed (issue #16, PR pending) | #16 |
+| WCR-074 | Score `phase` means "requested", and per-stem state is parallel arrays | low | Smell | IS | sound/score.gd:113 | fixed (PR #39) | #16 |
 | WCR-075 | Bolt nodes are listed in main but owned by `fx` | low | Smell | IS | main.gd:453 | open | #21 |
 | WCR-076 | The smoke pilot stage machine sets paired fields in different places | low | Smell | IS | gameplay/smoke.gd:156 | fixed (PR #26) | #12 |
 | WCR-077 | `hurt`, `dodge` and `ending` countdowns double as state flags | low | Confirmed | SV | main.gd:1213 | open | #2 |
-| WCR-078 | Silence is the in-band value -60 dB, and 0.0 means "disabled" in FX rows | low | Likely | SV | sound/score.gd:255 | fixed (issue #16, PR pending) | #16 |
-| WCR-079 | Empty string means "unset" in the score and smoke state | low | Confirmed | SV | sound/score.gd:225 | fixed (issue #16, PR pending) | #16 |
+| WCR-078 | Silence is the in-band value -60 dB, and 0.0 means "disabled" in FX rows | low | Likely | SV | sound/score.gd:255 | fixed (PR #39) | #16 |
+| WCR-079 | Empty string means "unset" in the score and smoke state | low | Confirmed | SV | sound/score.gd:225 | fixed (PR #39) | #16 |
 | WCR-080 | Magic "long ago" timestamps (99.0) and a placeholder divisor (`leg_start := 1.0`) | low | Likely | SV | ui/hud.gd:85 | open | #18 |
-| WCR-081 | `cue()` uses `Vector3.INF` to mean "no position" | low | Confirmed | SV | main.gd:247 | fixed (issue #16, PR pending) | #16 |
+| WCR-081 | `cue()` uses `Vector3.INF` to mean "no position" | low | Confirmed | SV | main.gd:247 | fixed (PR #39) | #16 |
 | WCR-082 | Controller labels rely on engine enum ordinals | low | Confirmed | SE | gameplay/controls.gd:98 | open | #14 |
 | WCR-083 | Unmatched smoke styles release all controls | low | Confirmed | SE | gameplay/smoke.gd:317 | fixed (PR #26) | #12 |
 | WCR-084 | Smoke checkpoint names are repeated across guards and timing overrides | low | Confirmed | SE | gameplay/smoke.gd:187 | fixed (PR #26) | #12 |
@@ -358,7 +358,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-011: Audio FX and MIX tables are positional arrays tied to stem order
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: medium
 - Confidence: Confirmed
@@ -622,7 +622,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-026: Sound cue and phase typos are dropped silently
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: medium
 - Confidence: Confirmed
@@ -908,7 +908,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-043: Generated audio inventory and tempo are defined separately in generators and runtime
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: medium
 - Confidence: Confirmed
@@ -1253,7 +1253,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-064: Audio diagnostics depend on score internals and skip live mixing rules
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: medium
 - Confidence: Confirmed
@@ -1416,7 +1416,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-074: Score `phase` means "requested", and per-stem state is parallel arrays
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: low
 - Confidence: Smell
@@ -1480,7 +1480,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-078: Silence is the in-band value -60 dB, and 0.0 means "disabled" in FX rows
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: low
 - Confidence: Likely
@@ -1496,7 +1496,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-079: Empty string means "unset" in the score and smoke state
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: low
 - Confidence: Confirmed
@@ -1532,7 +1532,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-081: `cue()` uses `Vector3.INF` to mean "no position"
 
-- Status: fixed (issue #16, PR pending)
+- Status: fixed (PR #39)
 - Issue: #16
 - Severity: low
 - Confidence: Confirmed
