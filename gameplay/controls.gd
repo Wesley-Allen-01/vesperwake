@@ -40,6 +40,9 @@ static var save_path := SAVE_FILE   # tests point this at a temporary file so th
 const PAGE = 5
 const DEADZONE := 0.17
 const CAPTURE_THRESHOLD := 0.8     # a stick must go past this to become a binding
+const PLAIN_KEY_MAX := 255             # the last key code of the plain range (ÿ)
+const SPECIAL_KEY_SPAN := 0x200        # special keys are KEY_SPECIAL plus a small index
+const MAX_SAMPLE := 1.0001           # a stick sample past full travel is not a real reading
 const HELD_THRESHOLD := 0.4        # a stick already past this when capture began must return below it first
 # Event values are 32-bit floats, so a stick at 0.8 arrives as 0.800000011920929. The test is against the
 # threshold as the event stores it: exactly 0.8 is ignored, the next representable value above it binds.
@@ -63,6 +66,9 @@ class Binding extends RefCounted:
 	var kind: Kind
 	var code: int
 	var direction: int   # -1 or +1 for PAD_AXIS, 0 otherwise
+
+	func copy() -> Binding:
+		return Binding._make(kind, code, direction)
 
 	static func key(code: int) -> Binding: return _make(Kind.KEY, code, 0)
 	static func mouse(button: int) -> Binding: return _make(Kind.MOUSE_BUTTON, button, 0)
@@ -112,8 +118,8 @@ class Action extends RefCounted:
 		var action := Action.new()
 		action.id = id
 		action.label = label
-		action.default_key = default_key
-		action.default_pad = default_pad
+		action.default_key = default_key.copy()   # copies, so the caller keeps no handle on the defaults
+		action.default_pad = default_pad.copy()
 		action.reset()
 		return action
 
@@ -164,15 +170,15 @@ var _actions: Array[Action] = []   # the only binding store; InputMap is rebuilt
 var _capturing: Action = null      # the action waiting for its next input
 var persist := true   # tests switch this off so they never write the owner's settings
 var _busy := {}       # axes held when capture began; ignored until they return to neutral
-var saved := ConfigFile.new()
+var _saved := ConfigFile.new()   # the file as read and written; never handed out
 
 # `table` replaces the default action table. Tests use it to prove that row order does not matter.
 func _init(table: Array[Action] = []) -> void:
 	for entry in (table if not table.is_empty() else default_actions()):
 		_actions.append(entry.copy())
-	saved.load(save_path)
+	_saved.load(save_path)
 	for key in settings:
-		settings[key] = saved.get_value("settings", key, settings[key])
+		settings[key] = _saved.get_value("settings", key, settings[key])
 	reset_controls(false)
 
 # ---- queries: IDs, labels and snapshots. Nothing here hands out the stored records. ----
@@ -228,9 +234,14 @@ func reset_controls(restore := true) -> void:
 		for slot in [Slot.KEY, Slot.PAD]:
 			var section: String = entry.id
 			var key: String = CONFIG_KEYS[slot]
-			var binding := _binding_of(saved.get_value(section, key, null)) if saved.has_section_key(section, key) else null
+			var stored = _saved.get_value(section, key, null) if _saved.has_section_key(section, key) else null
+			var binding := _binding_of(stored)
 			if binding != null and binding.slot() == slot:
-				entry.set_event(slot, binding.to_event())
+				# A copy of the saved event, so a device selection survives; the file's object is never shared.
+				var event: InputEvent = stored.duplicate()
+				if event is InputEventJoypadMotion:
+					event.axis_value = binding.direction
+				entry.set_event(slot, event)
 	rebuild_input_map()
 	if restore:
 		save()
@@ -238,15 +249,22 @@ func reset_controls(restore := true) -> void:
 # The binding an event describes, or null when its payload is not a usable input: a key with no key, a mouse
 # button or controller button or axis out of range, a stick direction that is not exactly -1 or +1, a
 # non-event. Both loading flight.cfg and capture go through this.
+# A real physical key: a plain code in the printable range (1 to 255) or a named special key just above KEY_SPECIAL,
+# with no modifier bits and a name the engine knows.
+static func _is_physical_key(code: int) -> bool:
+	var plain: bool = code >= 1 and code <= PLAIN_KEY_MAX
+	var special: bool = code > KEY_SPECIAL and code < KEY_SPECIAL + SPECIAL_KEY_SPAN
+	return (plain or special) and (code & KEY_MODIFIER_MASK) == 0 and not OS.get_keycode_string(code).contains("Unknown")
+
 static func _binding_of(event) -> Binding:
 	if event is InputEventKey:
-		return Binding.key(event.physical_keycode) if event.physical_keycode > KEY_NONE else null
+		return Binding.key(event.physical_keycode) if _is_physical_key(event.physical_keycode) else null
 	if event is InputEventMouseButton:
 		return Binding.mouse(event.button_index) if event.button_index >= MOUSE_BUTTON_LEFT and event.button_index <= MOUSE_BUTTON_XBUTTON2 else null
 	if event is InputEventJoypadButton:
 		return Binding.button(event.button_index) if event.button_index >= 0 and event.button_index < JOY_BUTTON_MAX else null
 	if event is InputEventJoypadMotion:
-		if event.axis < 0 or event.axis >= JOY_AXIS_MAX or not is_equal_approx(absf(event.axis_value), 1.0):
+		if event.axis < 0 or event.axis >= JOY_AXIS_MAX or not is_finite(event.axis_value) or not is_equal_approx(absf(event.axis_value), 1.0):
 			return null
 		return Binding.axis(event.axis, 1 if event.axis_value > 0.0 else -1)
 	return null
@@ -270,11 +288,11 @@ func rebuild_input_map() -> void:
 func save() -> void:
 	if not persist: return
 	for key in settings:
-		saved.set_value("settings", key, settings[key])
+		_saved.set_value("settings", key, settings[key])
 	for entry in _actions:
 		for slot in [Slot.KEY, Slot.PAD]:
-			saved.set_value(entry.id, CONFIG_KEYS[slot], entry.event_in(slot))
-	saved.save(save_path)
+			_saved.set_value(entry.id, CONFIG_KEYS[slot], entry.event_in(slot).duplicate())
+	_saved.save(save_path)
 
 # Start capturing a binding for `id`. Axes already pushed (a held stick) cannot become the binding.
 func begin_capture(id: StringName, held_axes := []) -> void:
@@ -325,7 +343,8 @@ static func pad_label(button: int) -> String:
 # below the threshold, motion, or a payload that is not a usable input (see _binding_of).
 static func _captured(event: InputEvent) -> Binding:
 	if event is InputEventJoypadMotion:
-		if absf(event.axis_value) <= _threshold:
+		# Reject what no stick reports (NaN, infinity, beyond full travel) before taking its sign.
+		if not is_finite(event.axis_value) or absf(event.axis_value) > MAX_SAMPLE or absf(event.axis_value) <= _threshold:
 			return null
 		var unit := InputEventJoypadMotion.new()   # the direction only: a stick bound at 0.9 is bound at 1.0
 		unit.axis = event.axis

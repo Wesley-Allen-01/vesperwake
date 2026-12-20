@@ -600,6 +600,20 @@ func mutable_aliases() -> void:
 	live.save()
 	var again = fresh()
 	check(again.event_of(&"fire", Controls.Slot.KEY).physical_keycode == KEY_J, "alias: the saved file holds the real binding, not an edited snapshot")
+	# The config object holds its own copies. This reads the private _saved on purpose: the aliasing it
+	# guards against has no public handle.
+	var held = fresh()
+	held.save()
+	for id in ["ahead", "fire", "boost"]:
+		for slot in ["0", "1"]:
+			var stored = held._saved.get_value(id, slot)
+			stored.set("physical_keycode" if stored is InputEventKey else "device", KEY_J if stored is InputEventKey else 9)
+	check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W] and held.event_of(&"ahead", Controls.Slot.KEY).physical_keycode == KEY_W, "alias: editing the saved copy after save changes neither the bindings nor InputMap")
+	var legacy = fresh(LEGACY)
+	for id in ["ahead", "fire"]:
+		var stored = legacy._saved.get_value(id, "0")
+		stored.set("physical_keycode" if stored is InputEventKey else "button_index", KEY_J if stored is InputEventKey else MOUSE_BUTTON_MIDDLE)
+	check(legacy.event_of(&"ahead", Controls.Slot.KEY).physical_keycode == KEY_W and legacy.event_of(&"fire", Controls.Slot.KEY).physical_keycode == KEY_J, "alias: editing the file's events after load changes neither the bindings nor InputMap")
 	reset_file()
 
 # Keys outside the real physical keys and axis samples no stick can produce.
@@ -615,7 +629,7 @@ func unphysical_payloads() -> void:
 		var pressed := key(0)
 		pressed.physical_keycode = bad_codes[name]
 		check(not controls.capture(pressed) and controls.is_capturing(), "physical: capturing a key code of %s is ignored and capture stays open" % name)
-	var good_codes := [KEY_A, KEY_SHIFT, KEY_F12, KEY_KP_5, KEY_KP_ENTER, KEY_TAB, KEY_SPACE, KEY_ESCAPE + 1, KEY_BACKSLASH, KEY_SECTION, KEY_LAUNCHF, KEY_UP]
+	var good_codes := [KEY_A, KEY_SHIFT, KEY_F12, KEY_KP_5, KEY_KP_ENTER, KEY_TAB, KEY_SPACE, KEY_ESCAPE + 1, KEY_BACKSLASH, KEY_SECTION, KEY_LAUNCHF, KEY_KP_9, KEY_UP, KEY_VOLUMEDOWN]
 	for code in good_codes:
 		var event := InputEventKey.new()
 		event.physical_keycode = code
