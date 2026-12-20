@@ -99,12 +99,12 @@ func stages() -> void:
 func checkpoints() -> void:
 	var pilot := fresh()
 	pilot.capture_dir = "/unused"
-	pilot.on_core_opened({})
+	pilot.on_core_opened(null)
 	check(pilot.core_open and pilot.gates.exposed and pilot.pending == "exposed", "first core opening is captured")
 	pilot.pending = ""
-	pilot.on_core_closed({})
+	pilot.on_core_closed(null)
 	check(not pilot.core_open, "core close is seen")
-	pilot.on_core_opened({})
+	pilot.on_core_opened(null)
 	check(pilot.core_open and pilot.pending == "", "a second opening does not repeat the capture")
 	pilot.go(Smoke.Stage.REPLAY)
 	check(not pilot.gates.exposed and not pilot.core_open, "replay clears the one-shot checkpoints")

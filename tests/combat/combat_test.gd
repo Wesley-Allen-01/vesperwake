@@ -106,15 +106,18 @@ func fighter(role: int) -> void:
 	game.flight.velocity = Vector3(18, 0, 0)
 	for i in 300:
 		ticks(1)
-		if telegraph(): break
+		if game.hud_data().warning == "Hostile aiming": break
 	var line := telegraph()
 	check(line != null and game.hud_data().warning == "Hostile aiming", label + "tracks with a warning")
 	if not line: return
 	var point := Vector3.ZERO
+	var elapsed := 0.0
 	for i in 60:
+		elapsed += DT
 		point = Vector3.RIGHT * 13.5 * minf(1.3, ship.position.length() / 112.0)
 		ticks(1)
 		if game.hud_data().warning == "Shot line locked. Break!": break
+	check(absf(elapsed - 0.46) < 2 * DT, label + "locks in the final 0.34s of the 0.8s charge")
 	check(line.visible and line.scale.x > 0.4 and line.material_override.albedo_color.g < 0.3, label + "line turns red on lock")
 	game.pilot.position.x = 42
 	game.flight.velocity = Vector3(-80, 0, 0)
@@ -189,7 +192,9 @@ func boss() -> void:
 		game.hit(heart, 1.0 if plate == 0 else 5000.0, heart.node.position)
 		hud = game.hud_data()
 		check(not hud.boss_exposed and is_equal_approx(hud.boss_hp * 2100.0, floor_hp) and hud.mode == "boss", "exact or excess damage stops at plate floor %d" % floor_hp)
-	check(not game.nearest_target(true) and not game.hud_data().targets[0].selected, "collapsing boss cannot be targeted")
+	game.action_pressed("target")
+	check(not game.nearest_target(true) and not game.hud_data().targets[0].selected and not game.hud_data().locked,
+		"collapsing boss cannot be targeted or locked")
 	ticks(275)
 	game.damage(100.0)
 	check(game.mode == "boss" and game.hud_data().hull == 1.0, "pilot is immune during collapse")
@@ -208,13 +213,23 @@ func wait_attack(seconds: float) -> void:
 	check(false, "next telegraph or exposure begins")
 
 func attack(warning: String, charge: float, speed: float, recovery: float, gap := 0) -> void:
-	check(game.hud_data().warning == warning, warning)
+	check(game.hud_data().warning == warning and telegraph() != null, warning)
 	var before: int = game.bolts.size()
-	var elapsed := 0
+	# Before lock a changed course moves the line, even for the slowest curtain.
+	game.flight.velocity = Vector3.RIGHT * 40
+	ticks(1)
+	var tracking := telegraph()
+	var origin_now: Vector3 = game.enemies[0].node.position
+	var lead := Vector3.RIGHT * 30.0 * minf(1.3, origin_now.length() / speed)
+	check(tracking != null and (-tracking.basis.z).angle_to(origin_now.direction_to(lead)) < 0.0001,
+		"charging line leads a moving pilot")
+	game.flight.velocity = Vector3.ZERO
+	var elapsed := 1
 	while game.hud_data().warning == warning and elapsed < 120:
 		ticks(1)
 		elapsed += 1
 	last_line = telegraph()
+	check(absf(elapsed * DT - (charge - 0.4)) < 2 * DT, "lock starts 0.4s before firing")
 	check(game.hud_data().warning == "FIRING. Move now!" and last_line != null and last_line.material_override.albedo_color.g < 0.3, "red line and warning signal lock")
 	# A late change of velocity must not steer the pattern off the frozen origin.
 	game.flight.velocity = Vector3.RIGHT * 75

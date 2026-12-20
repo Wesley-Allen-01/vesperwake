@@ -8,6 +8,9 @@ const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
+const Foe = preload("res://gameplay/foe.gd")
+const Fighter = preload("res://gameplay/fighter.gd")
+const Boss = preload("res://gameplay/boss.gd")
 
 ## Game events the HUD animates from. Emitted where the change happens, never inferred from snapshots.
 signal message_posted(text: String, duration: float)
@@ -17,8 +20,8 @@ signal evolved_gained
 
 const DEFAULT_HANDLING = "v01"
 # The boss core opens when a plate breaks its seal and closes when time runs out or the plate is shattered.
-signal core_opened(foe: Dictionary)
-signal core_closed(foe: Dictionary)
+signal core_opened(foe: Boss)
+signal core_closed(foe: Boss)
 const FLIGHT_TIME = 17.0
 const MISSION_SIZE = 6
 const SHOT_SPEED = 540.0
@@ -33,10 +36,6 @@ const SCAN_TIME = 1.4
 const ASTRAY = 420.0
 const GUIDE_AFTER = 30.0
 const LEG_TIMEOUT = 60.0
-const BOSS_HP = 2100.0
-const BOSS_FLOORS = [1400.0, 700.0, 0.0]
-const BOSS_CYCLES = [["lance","curtain"], ["lance","fan","curtain"], ["curtain","lance","fan","lance"]]
-const EXPOSURE = [7.5, 7.0, 6.5]
 const DECK = AABB(Vector3(-25, -23, -36), Vector3(50, 18.5, 271))
 const RNG_SEED = 21037
 # Per-run state and its starting value. reset_scene() applies every row, so a fresh run never inherits the last one.
@@ -45,7 +44,7 @@ const RUN_DEFAULTS = {
 	"shake":0.0, "hurt":0.0, "message":"", "message_time":0.0, "mission_time":0.0,
 	"fire_delay":0.0, "barrel":1, "shard_time":0.0, "next_wave":-1.0, "kills":0, "wave":0,
 	"location_warning":0.0, "ally_delay":1.0, "leg":0, "leg_time":0.0, "leg_start":1.0, "scan":0.0,
-	"guide":false, "guide_note":0.0, "briefed":false, "gate_timer":-1.0, "ending":0.0,
+	"guide":false, "guide_note":0.0, "briefed":false, "gate_timer":-1.0,
 	"stats":{"telegraphs":0, "dodged":0, "exposures":0, "ruptures":0, "deflected":0, "auto_scans":0, "guided":0, "fired":0, "hits":0},
 }
 const CAPTURE = Input.MOUSE_MODE_CAPTURED
@@ -90,8 +89,8 @@ var barrel := 1
 var kills := 0
 var wave := 0
 var locked := false
-var target := {}
-var enemies := []
+var target: Foe
+var enemies: Array[Foe] = []
 var wing := []
 var bolts := []
 var obstacles := []
@@ -112,7 +111,6 @@ var guide := false
 var guide_note := 0.0
 var briefed := false
 var gate_timer := -1.0
-var ending := 0.0
 var stats := {}
 var beacon := Node3D.new()
 var beacon_ring := Node3D.new()
@@ -200,6 +198,10 @@ func _ready() -> void:
 	score = component("res://sound/score.gd")
 	if score:
 		add_child(score)
+	if not Boss.valid_stages():
+		push_error("Incomplete boss stage or attack definition")
+		get_tree().quit(1)
+		return
 	enter_menu()
 	var args := OS.get_cmdline_user_args()
 	if args.has("--smoke-test") or args.has("--benchmark") or args.has("--menu-input-test"):
@@ -512,9 +514,11 @@ func action_pressed(action: String) -> void:
 			flight.cycle_power()
 			announce(Power.announcement(flight.power), 1.4)
 		"target":
-			locked = not locked and not enemies.is_empty()
 			if locked:
+				locked = false
+			else:
 				target = nearest_target(true)
+				locked = target != null
 			announce("Tracking target" if locked else "Manual tracking", 1.3)
 		"dodge":
 			if flight.try_evade(Input.get_axis("left","right"), Input.get_axis("down","up"), pilot.basis):
@@ -534,7 +538,7 @@ func reset_scene() -> void:
 	wing.clear()
 	bolts.clear()
 	fx.clear()
-	target = {}
+	target = null
 	pilot.transform = Transform3D.IDENTITY
 	exterior.rotation = Vector3.ZERO
 	exterior.visible = true
@@ -594,7 +598,10 @@ func _process(dt: float) -> void:
 			animate(exterior, flight.throttle, evolved)
 			if cockpit: animate(cockpit_view, flight.throttle, evolved)
 			for ally in wing: animate(ally, maxf(0.36, flight.throttle), false)
-			for enemy in enemies: animate(enemy.node, 1.0 if enemy.exposed else 0.7, enemy.exposed)
+			for enemy in enemies:
+				var boss := enemy as Boss
+				var exposed := boss != null and boss.exposed()
+				animate(enemy.node, 1.0 if exposed else 0.7, exposed)
 			pulse_beacon()
 		update_camera(dt)
 	if hud:
@@ -616,7 +623,7 @@ func step(dt: float) -> void:
 	update_squad(dt)
 	update_enemies(dt)
 	if not flying(): return
-	if not locked or target.is_empty(): target = nearest_target(locked)
+	if not locked or target == null: target = nearest_target(locked)
 	if Input.is_action_pressed("fire") and fire_delay <= 0.0:
 		shoot()
 	move_bolts(dt)
@@ -627,7 +634,7 @@ func fly(dt: float) -> void:
 	cmd.steer = (pad * controls.settings.sensitivity + mouse).limit_length()
 	mouse *= exp(-dt * 3.65)
 	cmd.roll = Input.get_axis("roll_r", "roll_l")
-	if locked and not target.is_empty():
+	if locked and target != null:
 		cmd.lock_point = intercept(target)
 	cmd.move = Vector3(Input.get_axis("left","right"), Input.get_axis("down","up"), Input.get_axis("ahead","back")).limit_length()
 	cmd.boost = Input.is_action_pressed("boost")
@@ -792,30 +799,32 @@ func spawn_wave(number: int) -> void:
 		if boss: local = Vector3(0, 12, -258)
 		node.position = pilot.to_global(local)
 		node.look_at(pilot.position, pilot.basis.y)
-		var hp := BOSS_HP if boss else (30.0 if wave == 1 else 44.0)
-		var enemy := {"node":node, "boss":boss, "hp":hp, "max_hp":hp, "vel":Vector3.ZERO, "age":0.0,
-			"timer":2.4 + i * 0.9, "index":i, "anchor":pilot.basis, "salvo":0, "radius":17.5 if boss else 4.6,
-			"state":"idle", "aim_t":0.0, "point":Vector3.ZERO, "burst":0, "burst_t":0.0, "react":1.5, "slide":Vector3.ZERO,
-			"line":null, "exposed":false, "mode":"enter", "mode_t":4.5, "stage":0, "step":0, "attack":"", "calm":0.0,
-			"dying":0.0, "tick":0.0}
 		if boss:
-			var halo := MeshInstance3D.new()
-			var torus := TorusMesh.new()
-			torus.inner_radius = 0.95
-			torus.outer_radius = 1.0
-			torus.rings = 48
-			torus.ring_segments = 4
-			halo.mesh = torus
-			halo.material_override = glow_material(Effects.BLOOM)
-			halo.rotation.x = PI * 0.5
-			halo.scale = Vector3.ONE * 23.0
-			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			halo.visible = false
-			node.add_child(halo)
-			enemy.halo = halo
-		enemies.append(enemy)
+			enemies.append(create_boss(node))
+		else:
+			enemies.append(Fighter.new(node, pilot.basis, wave, i))
 		fx.burst(node.position, 13.0 if boss else 4.5, Effects.SOLAR, true)
 	target = nearest_target()
+
+func create_boss(node: Node3D) -> Boss:
+	var halo := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.95
+	torus.outer_radius = 1.0
+	torus.rings = 48
+	torus.ring_segments = 4
+	halo.mesh = torus
+	halo.material_override = glow_material(Effects.BLOOM)
+	halo.rotation.x = PI * 0.5
+	halo.scale = Vector3.ONE * 23.0
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(halo)
+	return Boss.new(node, pilot.basis, halo)
+
+func current_boss() -> Boss:
+	for foe in enemies:
+		if foe is Boss: return foe
+	return null
 
 func update_squad(dt: float) -> void:
 	ally_delay -= dt
@@ -852,8 +861,13 @@ func lead_point(origin: Vector3, speed: float) -> Vector3:
 	var travel := minf(1.3, origin.distance_to(pilot.position) / speed)
 	return pilot.position + flight.velocity * travel * 0.75
 
-func set_line(foe: Dictionary, from: Vector3, dir: Vector3, length: float, frozen: bool) -> void:
-	var node: MeshInstance3D = foe.line
+func track_line(foe: Foe, speed: float, length: float) -> void:
+	var from := foe.node.position
+	var frozen := foe.aim_locked()
+	if not frozen:
+		foe.point = lead_point(from, speed)
+	var dir := from.direction_to(foe.point)
+	var node := foe.line
 	if node == null:
 		node = MeshInstance3D.new()
 		node.mesh = line_mesh
@@ -869,7 +883,7 @@ func set_line(foe: Dictionary, from: Vector3, dir: Vector3, length: float, froze
 	var mat: StandardMaterial3D = node.material_override
 	mat.albedo_color = Color(2.4, 0.2, 0.12, 0.85) if frozen else Color(2.0, 0.9, 0.3, 0.4)
 
-func hide_line(foe: Dictionary) -> void:
+func hide_line(foe: Foe) -> void:
 	if foe.line:
 		foe.line.visible = false
 
@@ -881,25 +895,14 @@ func clear_hostile_bolts() -> void:
 			bolt.node.visible = false
 
 func update_enemies(dt: float) -> void:
-	for foe in enemies.duplicate():
-		var node: Node3D = foe.node
+	for foe: Foe in enemies.duplicate():
+		var node := foe.node
 		foe.age += dt
-		if foe.mode == "dying":
-			dying(foe, dt)
+		var boss := foe as Boss
+		if boss and boss.state == Boss.State.DYING:
+			dying(boss, dt)
 			continue
-		var t: float = foe.age
-		var boss: bool = foe.boss
-		var offset: Vector3
-		var j: int = foe.index
-		if boss:
-			foe.calm = move_toward(foe.calm, 1.0 if foe.exposed else 0.0, dt * 0.9)
-			var c: float = foe.calm
-			offset = Vector3(lerpf(46.0, 16.0, c) * sin(t * 0.34), lerpf(24.0, 8.0, c) * sin(t * 0.74),
-				lerpf(-155.0 + 23.0 * sin(t * 0.43), -124.0, c))
-		else:
-			var a := t * 0.49 + j * 2.09
-			offset = Vector3(58 * sin(a) + (j - 1) * 19, 26 * cos(a * 1.37), -113.0 - 31 * sin(a * 1.32))
-		var dest: Vector3 = pilot.position + foe.anchor * offset
+		var dest := pilot.position + foe.anchor * foe.formation_offset(dt)
 		# Let the pilot overtake a formation. Only match speed when recovering
 		# from a distant pass, so small course changes visibly close the gap.
 		var separation := node.position.distance_to(pilot.position)
@@ -907,16 +910,9 @@ func update_enemies(dt: float) -> void:
 		var speed_limit := lerpf(34.0 if boss else 68.0, 265.0, chase)
 		var tracking := lerpf(0.04 if boss else 0.17, 0.92, chase)
 		var wanted := ((dest - node.position) * 0.72 + flight.velocity * tracking).limit_length(speed_limit)
-		if not boss:
-			# Fighters break away when the player's guns settle on them.
-			foe.react -= dt
-			if foe.react <= 0.0 and separation < 320.0 and aim.angle_to(node.position - pilot.position) < 0.06:
-				foe.react = rng.randf_range(1.6, 2.4)
-				if rng.randf() < 0.65:
-					var sideways: Vector3 = pilot.basis.x * (1.0 if rng.randf() < 0.5 else -1.0) + pilot.basis.y * rng.randf_range(-0.6, 0.6)
-					foe.slide = sideways.normalized() * 78.0
-			foe.slide = foe.slide.move_toward(Vector3.ZERO, dt * 150.0)
-			wanted += foe.slide
+		var fighter := foe as Fighter
+		if fighter:
+			wanted += fighter.evade(dt, pilot, aim, separation, rng)
 		foe.vel = foe.vel.lerp(wanted, 1.0 - exp(-dt * 3.0))
 		node.position += foe.vel * dt
 		var toward := pilot.position - node.position
@@ -925,14 +921,14 @@ func update_enemies(dt: float) -> void:
 			if hurt <= 0.0: damage(0.24)
 		node.basis = node.basis.slerp(look_basis(toward.normalized()), 1.0 - exp(-dt * 4.2))
 		if boss:
-			boss_brain(foe, dt)
-		else:
-			fighter_brain(foe, dt)
+			boss_brain(boss, dt)
+		elif fighter:
+			fighter_brain(fighter, dt)
 
 # A fighter telegraphs with a tracking line, freezes it, then fires along that line.
 # Anything that changes course after the freeze slips through.
-func fighter_brain(foe: Dictionary, dt: float) -> void:
-	var node: Node3D = foe.node
+func fighter_brain(foe: Fighter, dt: float) -> void:
+	var node := foe.node
 	if foe.burst > 0:
 		foe.burst_t -= dt
 		if foe.burst_t <= 0.0:
@@ -941,150 +937,105 @@ func fighter_brain(foe: Dictionary, dt: float) -> void:
 			fighter_shot(foe)
 		return
 	foe.timer -= dt
-	if foe.state == "idle":
-		hide_line(foe)
-		if foe.timer <= 0.0:
-			foe.state = "aim"
-			foe.aim_t = 0.95 if wave == 1 else 0.8
+	match foe.state:
+		Fighter.State.IDLE:
+			if foe.timer > 0.0: return
+			foe.state = Fighter.State.AIM
+			foe.timer = 0.95 if wave == 1 else 0.8
 			stats.telegraphs += 1
-	else:
-		foe.aim_t -= dt
-		if foe.aim_t > 0.34:
-			foe.point = lead_point(node.position, 112.0)
-		var length := minf(node.position.distance_to(pilot.position) + 20.0, 240.0)
-		set_line(foe, node.position, node.position.direction_to(foe.point), length, foe.aim_t <= 0.34)
-		if foe.aim_t <= 0.0:
-			foe.state = "idle"
-			foe.timer = rng.randf_range(2.1, 3.1)
+		Fighter.State.AIM:
+			if foe.timer <= 0.0:
+				foe.state = Fighter.State.IDLE
+				foe.timer = rng.randf_range(2.1, 3.1)
+				hide_line(foe)
+				foe.burst = 2 if (wave == 2 and foe.index == 0) else 1
+				foe.burst_t = 0.0
+				return
+		_:
 			hide_line(foe)
-			foe.burst = 2 if (wave == 2 and foe.index == 0) else 1
-			foe.burst_t = 0.0
+			push_error("Unknown fighter state %d" % foe.state)
+			return
+	track_line(foe, Fighter.BOLT_SPEED, minf(node.position.distance_to(pilot.position) + 20.0, 240.0))
 
-func fighter_shot(foe: Dictionary) -> void:
+func fighter_shot(foe: Fighter) -> void:
 	stats.fired += 1
-	var node: Node3D = foe.node
+	var node := foe.node
 	var dir: Vector3 = node.position.direction_to(foe.point)
 	if wave == 2 and foe.index == 1:
 		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
 		for i in range(-1, 2):
-			add_bolt(node.position, (dir + side * 0.055 * i).normalized(), true, 0.12, 112.0)
+			add_bolt(node.position, (dir + side * 0.055 * i).normalized(), true, 0.12, Fighter.BOLT_SPEED)
 	else:
-		add_bolt(node.position, dir, true, 0.15, 112.0)
+		add_bolt(node.position, dir, true, 0.15, Fighter.BOLT_SPEED)
 	cue("enemy_shot", node.position)
 
-func attack_time(kind: String, stage: int) -> float:
-	return {"lance":[1.35, 1.2, 1.05], "curtain":[1.6, 1.5, 1.4], "fan":[1.2, 1.1, 1.0]}[kind][stage]
-
-func attack_speed(kind: String, stage: int) -> float:
-	return {"lance":150.0, "curtain":[85.0, 92.0, 100.0][stage], "fan":125.0}[kind]
-
-func attack_label(kind: String) -> String:
-	return {"lance":"Lance charging. Break aside!", "curtain":"Spore curtain. Slip through the gap!", "fan":"Shard fan. Strafe clear!"}[kind]
-
-func boss_brain(foe: Dictionary, dt: float) -> void:
-	var node: Node3D = foe.node
-	foe.mode_t -= dt
-	var halo: MeshInstance3D = foe.halo
-	halo.visible = foe.exposed
-	if foe.exposed:
-		halo.scale = Vector3.ONE * (23.0 + 2.0 * sin(clock * 8.0))
-	if foe.burst > 0:
-		foe.burst_t -= dt
-		if foe.burst_t <= 0.0:
-			foe.burst -= 1
-			foe.burst_t = 0.24
-			add_bolt(node.position, node.position.direction_to(foe.point), true, 0.24, 150.0, 1.7)
-			cue("enemy_shot", node.position)
-	match foe.mode:
-		"enter":
-			if foe.mode_t <= 0.0:
-				foe.mode = "recover"
-				foe.mode_t = 1.0
-		"recover":
-			hide_line(foe)
-			if foe.mode_t <= 0.0:
-				var cycle: Array = BOSS_CYCLES[foe.stage]
-				if foe.step >= cycle.size():
-					open_core(foe)
-				else:
-					var kind: String = cycle[foe.step]
-					foe.attack = kind
-					foe.mode = "tele"
-					foe.mode_t = attack_time(kind, foe.stage)
-					foe.point = lead_point(node.position, attack_speed(kind, foe.stage))
-					stats.telegraphs += 1
-					announce(attack_label(kind), foe.mode_t + 0.6)
-		"tele":
-			var kind: String = foe.attack
-			if foe.mode_t > 0.4:
-				foe.point = lead_point(node.position, attack_speed(kind, foe.stage))
-			set_line(foe, node.position, node.position.direction_to(foe.point), minf(node.position.distance_to(pilot.position) + 30.0, 300.0), foe.mode_t <= 0.4)
-			if foe.mode_t <= 0.0:
-				fire_boss(foe)
-		"exposed":
-			if foe.mode_t <= 0.0:
+func boss_brain(foe: Boss, dt: float) -> void:
+	foe.timer -= dt
+	match foe.state:
+		Boss.State.ENTER:
+			if foe.timer <= 0.0:
+				foe.transition(Boss.State.RECOVER, 1.0)
+		Boss.State.RECOVER:
+			if foe.burst > 0:
+				foe.burst_t -= dt
+				if foe.burst_t <= 0.0:
+					fire_volley(foe)
+			if foe.timer > 0.0 or foe.burst > 0: return
+			if foe.step >= foe.plate().cycle.size():
+				open_core(foe)
+				return
+			var attack := foe.attack()
+			foe.transition(Boss.State.TELEGRAPH, attack.charge)
+			stats.telegraphs += 1
+			announce(attack.warning, attack.charge + 0.6)
+		Boss.State.TELEGRAPH:
+			if foe.timer <= 0.0:
+				hide_line(foe)
+				foe.transition(Boss.State.RECOVER, foe.attack().recovery)
+				foe.burst = foe.attack().volleys
+				fire_volley(foe)
+		Boss.State.EXPOSED:
+			foe.halo.scale = Vector3.ONE * (23.0 + 2.0 * sin(clock * 8.0))
+			if foe.timer <= 0.0:
 				close_core(foe)
-		"stagger":
-			if foe.mode_t <= 0.0:
-				foe.mode = "recover"
-				foe.mode_t = 1.2
-				foe.step = 0
+		Boss.State.STAGGER:
+			if foe.timer <= 0.0:
+				foe.transition(Boss.State.RECOVER, 1.2)
+		_:
+			push_error("Unknown boss state %d" % foe.state)
+	if foe.state == Boss.State.TELEGRAPH:
+		track_line(foe, foe.attack().speed, minf(foe.node.position.distance_to(pilot.position) + 30.0, 300.0))
 
-func fire_boss(foe: Dictionary) -> void:
-	var node: Node3D = foe.node
-	var kind: String = foe.attack
-	var stage: int = foe.stage
-	var dir: Vector3 = node.position.direction_to(foe.point)
-	var speed := attack_speed(kind, stage)
-	match kind:
-		"lance":
-			add_bolt(node.position, dir, true, 0.24, speed, 1.7)
-			foe.burst = 2
-			foe.burst_t = 0.24
-		"curtain":
-			var point: Vector3 = node.position + dir * node.position.distance_to(pilot.position)
-			var right: Vector3 = pilot.basis.x
-			right = (right - dir * right.dot(dir)).normalized()
-			var width := 3 if stage == 0 else 2
-			var gap := rng.randi_range(0, 9 - width)
-			for i in 9:
-				if i >= gap and i < gap + width:
-					continue
-				var spot := point + right * (i - 4) * 14.0
-				add_bolt(node.position, node.position.direction_to(spot), true, 0.13, speed, 1.15)
-		"fan":
-			var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
-			for i in range(-2, 3):
-				add_bolt(node.position, (dir + side * 0.05 * i).normalized(), true, 0.12, speed)
-	cue("enemy_shot", node.position)
-	hide_line(foe)
-	foe.step += 1
-	foe.mode = "recover"
-	foe.mode_t = {"lance":1.1, "curtain":1.4, "fan":1.0}[kind]
+func fire_volley(foe: Boss) -> void:
+	var attack := foe.attack()
+	var origin := foe.node.position
+	for dir in attack.directions(origin, origin.direction_to(foe.point), pilot, rng):
+		add_bolt(origin, dir, true, attack.damage, attack.speed, attack.scale)
+	cue("enemy_shot", origin)
+	foe.burst -= 1
+	foe.burst_t = attack.interval
+	if foe.burst == 0:
+		foe.step += 1
 
-func open_core(foe: Dictionary) -> void:
-	foe.exposed = true
-	foe.mode = "exposed"
-	foe.mode_t = EXPOSURE[foe.stage]
+func open_core(foe: Boss) -> void:
+	foe.transition(Boss.State.EXPOSED, foe.plate().exposure)
 	stats.exposures += 1
 	fx.burst(foe.node.position, 12.0, Effects.BLOOM, true)
 	cue("boss", foe.node.position)
 	announce("Armor venting. The core is open. Fire!", 3.0)
 	core_opened.emit(foe)
 
-func close_core(foe: Dictionary) -> void:
-	foe.exposed = false
-	foe.mode = "recover"
-	foe.mode_t = 1.4
+func close_core(foe: Boss) -> void:
+	foe.transition(Boss.State.RECOVER, 1.4)
 	foe.step = 0
 	announce("Armor resealing. Brace for its next attack.", 2.6)
 	core_closed.emit(foe)
 
-func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
-	if foe.mode == "dying":
+func hit_boss(foe: Boss, amount: float, pos: Vector3) -> void:
+	if foe.state == Boss.State.DYING:
 		return
-	var floor_hp: float = BOSS_FLOORS[foe.stage]
-	if not foe.exposed:
+	var floor_hp := Boss.remaining_hp(foe.stage + 1)
+	if not foe.exposed():
 		foe.hp = maxf(floor_hp + 1.0, foe.hp - amount * 0.04)
 		stats.deflected += 1
 		fx.burst(pos, 0.75, Effects.ICE)
@@ -1095,36 +1046,32 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	if foe.hp > floor_hp:
 		return
 	foe.hp = floor_hp
-	foe.exposed = false
+	var final_plate := foe.stage == Boss.stages.size() - 1
+	if final_plate:
+		foe.transition(Boss.State.DYING, 4.6)
+		locked = false
+		target = null
+	else:
+		foe.stage += 1
+		foe.step = 0
+		foe.transition(Boss.State.STAGGER, 3.2)
 	core_closed.emit(foe)
 	clear_hostile_bolts()
 	hide_line(foe)
 	fx.burst(foe.node.position, 26.0, Effects.SOLAR, true)
-	if foe.stage >= BOSS_FLOORS.size() - 1:
-		foe.mode = "dying"
-		foe.dying = 4.6
-		foe.tick = 0.0
-		foe.halo.visible = false
-		ending = foe.dying
-		locked = false
-		target = {}
+	if final_plate:
 		cue("kill", foe.node.position)
 		announce("The brood heart is collapsing!", 4.0)
 		return
-	foe.stage += 1
-	foe.mode = "stagger"
-	foe.mode_t = 3.2
-	foe.step = 0
 	stats.ruptures += 1
 	shake = 0.3
 	cue("kill", foe.node.position)
 	announce("Armor plate shattered! The heart is enraged.", 3.2)
 
-func dying(foe: Dictionary, dt: float) -> void:
-	var node: Node3D = foe.node
-	foe.dying -= dt
+func dying(foe: Boss, dt: float) -> void:
+	var node := foe.node
+	foe.timer -= dt
 	foe.tick -= dt
-	ending = maxf(0.0, foe.dying)
 	node.position += foe.vel * dt
 	foe.vel = foe.vel.lerp(Vector3.ZERO, 1.0 - exp(-dt * 1.4))
 	if foe.tick <= 0.0:
@@ -1133,23 +1080,22 @@ func dying(foe: Dictionary, dt: float) -> void:
 		fx.burst(burst_pos, 9.0, Effects.SOLAR, true)
 		shake = maxf(shake, 0.2)
 		cue("kill", burst_pos)
-	if foe.dying <= 0.0:
+	if foe.timer <= 0.0:
 		fx.burst(node.position, 40.0, Effects.SOLAR, true)
-		ending = 0.0
 		cue("kill", node.position)
-		if foe.line:
-			foe.line.queue_free()
+		foe.line.queue_free()
 		node.queue_free()
 		enemies.erase(foe)
 		finish(true)
 
-func nearest_target(anywhere := false) -> Dictionary:
-	var best := {}
+func nearest_target(anywhere := false) -> Foe:
+	var best: Foe
 	var best_score := -INF
 	for foe in enemies:
-		if foe.mode == "dying":
+		var boss := foe as Boss
+		if boss and boss.state == Boss.State.DYING:
 			continue
-		var diff: Vector3 = foe.node.position - pilot.position
+		var diff := foe.node.position - pilot.position
 		var dot := aim.dot(diff.normalized())
 		var rank := dot - diff.length() * 0.000075
 		if rank > best_score and (anywhere or dot > 0.0):
@@ -1157,9 +1103,9 @@ func nearest_target(anywhere := false) -> Dictionary:
 			best = foe
 	return best
 
-func intercept(foe: Dictionary) -> Vector3:
-	var diff: Vector3 = foe.node.position - pilot.position
-	var v: Vector3 = foe.vel
+func intercept(foe: Foe) -> Vector3:
+	var diff := foe.node.position - pilot.position
+	var v := foe.vel
 	var a := SHOT_SPEED * SHOT_SPEED - v.length_squared()
 	var b := diff.dot(v)
 	var travel := (b + sqrt(maxf(0.0, b * b + a * diff.length_squared()))) / maxf(1.0, a)
@@ -1168,9 +1114,9 @@ func intercept(foe: Dictionary) -> Vector3:
 func shoot() -> void:
 	fire_delay = (0.105 if evolved else 0.13) * flight.tuning.fire_interval_scale[flight.power]
 	var destination := pilot.position + aim * 180.0
-	if not target.is_empty():
+	if target != null:
 		var lead := intercept(target)
-		var tolerance := 0.1 if target.boss else 0.085
+		var tolerance := 0.1 if target is Boss else 0.085
 		if aim.angle_to(pilot.position.direction_to(lead)) <= tolerance:
 			destination = lead
 	barrel *= -1
@@ -1202,7 +1148,7 @@ func move_bolts(dt: float) -> void:
 				bolt.life = 0.0
 		else:
 			for foe in enemies:
-				var pos: Vector3 = foe.node.position
+				var pos := foe.node.position
 				var closest := Geometry3D.get_closest_point_to_segment(pos, start, node.position)
 				if closest.distance_squared_to(pos) <= foe.radius * foe.radius:
 					hit(foe, bolt.damage, closest)
@@ -1213,8 +1159,8 @@ func move_bolts(dt: float) -> void:
 			bolts.remove_at(i)
 		if not flying(): return
 
-func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
-	if foe.boss:
+func hit(foe: Foe, amount: float, pos: Vector3) -> void:
+	if foe is Boss:
 		hit_boss(foe, amount, pos)
 		return
 	foe.hp -= amount
@@ -1222,11 +1168,11 @@ func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	if foe.hp > 0.0:
 		cue("hit", pos)
 		return
-	var origin: Vector3 = foe.node.position
+	var origin := foe.node.position
 	fx.burst(origin, 6.0, Effects.SOLAR, true)
 	cue("kill", origin)
 	if target == foe:
-		target = {}
+		target = null
 		locked = false
 	hide_line(foe)
 	if foe.line:
@@ -1249,7 +1195,9 @@ func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
 			hull = minf(1.0, hull + 0.1)
 
 func damage(amount: float) -> void:
-	if not flying() or ending > 0.0: return
+	if not flying(): return
+	var boss := current_boss()
+	if boss and boss.state == Boss.State.DYING: return
 	if flight.dodge > 0.0:
 		stats.dodged += 1
 		return
@@ -1304,7 +1252,7 @@ func hud_data() -> Dictionary:
 	var targets := []
 	var boss_hp := 0.0
 	for foe in enemies:
-		var pos: Vector3 = foe.node.position
+		var pos := foe.node.position
 		var onscreen := not camera.is_position_behind(pos)
 		var local := camera.to_local(pos)
 		var p := camera.unproject_position(pos) if onscreen else center + Vector2(local.x, -local.y) * 10000.0
@@ -1313,11 +1261,11 @@ func hud_data() -> Dictionary:
 			onscreen = false
 			if delta.is_zero_approx(): delta = Vector2(1,0)
 			p = center + delta / maxf(absf(delta.x) / bounds.x, absf(delta.y) / bounds.y)
-		var hp: float = foe.hp / foe.max_hp
-		if foe.boss: boss_hp = hp
+		var hp := foe.hp / foe.max_hp
+		if foe is Boss: boss_hp = hp
 		targets.append({"pos":p,"distance":pos.distance_to(pilot.position),"hp":hp,
-			"boss":foe.boss,"selected":foe == target,"on_screen":onscreen})
-	var lead := Vector2(-1,-1) if target.is_empty() else screen_point(intercept(target))
+			"boss":foe is Boss,"selected":foe == target,"on_screen":onscreen})
+	var lead := Vector2(-1,-1) if target == null else screen_point(intercept(target))
 	var boss_exposed := false
 	var warning := ""
 	var objective := "Fly with your squadron"
@@ -1348,23 +1296,23 @@ func hud_data() -> Dictionary:
 	elif phase == "combat":
 		objective = "Break the swarm. Dodge the lines"
 		for foe in enemies:
-			if foe.state == "aim":
-				warning = "Shot line locked. Break!" if foe.aim_t <= 0.34 else "Hostile aiming"
+			var fighter := foe as Fighter
+			if fighter and fighter.state == Fighter.State.AIM:
+				warning = "Shot line locked. Break!" if fighter.aim_locked() else "Hostile aiming"
 	elif phase == "boss":
 		objective = "Destroy the brood heart"
-		for foe in enemies:
-			if not foe.boss:
-				continue
-			boss_exposed = foe.exposed
-			var stage_text := "%d/3" % (foe.stage + 1)
-			match foe.mode:
-				"enter": objective = "Brood heart closing in"
-				"recover","tele": objective = "Plate %s sealed. Dodge" % stage_text
-				"exposed": objective = "CORE OPEN %s. FIRE! %ds" % [stage_text, ceili(foe.mode_t)]
-				"stagger": objective = "Plate shattered. Brace"
-				"dying": objective = "Brood heart collapsing"
-			if foe.mode == "tele":
-				warning = attack_label(foe.attack) if foe.mode_t > 0.4 else "FIRING. Move now!"
+		var boss := current_boss()
+		if boss:
+			boss_exposed = boss.exposed()
+			var stage_text := "%d/%d" % [boss.stage + 1, Boss.stages.size()]
+			match boss.state:
+				Boss.State.ENTER: objective = "Brood heart closing in"
+				Boss.State.RECOVER, Boss.State.TELEGRAPH: objective = "Plate %s sealed. Dodge" % stage_text
+				Boss.State.EXPOSED: objective = "CORE OPEN %s. FIRE! %ds" % [stage_text, ceili(boss.timer)]
+				Boss.State.STAGGER: objective = "Plate shattered. Brace"
+				Boss.State.DYING: objective = "Brood heart collapsing"
+			if boss.state == Boss.State.TELEGRAPH:
+				warning = "FIRING. Move now!" if boss.aim_locked() else boss.attack().warning
 	return {"mode":mode, "phase":phase, "time":clock, "mission_time":mission_time,
 		"hull":hull, "shield":flight.shield, "energy":flight.energy, "boss_hp":boss_hp, "speed":flight.velocity.length(),
 		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
