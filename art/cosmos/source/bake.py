@@ -1,22 +1,57 @@
-"""Recreate the static sky texture with Python 3, NumPy, Pillow and clang++."""
+"""Recreate the static sky texture with Python 3, NumPy, Pillow and clang++.
+
+    python3 bake.py [--size WIDTH] [--output PATH]
+
+WIDTH is the equirectangular width (the height is half of it); the default is the shipped 8192.
+The sun direction, the file name and the layout of the C++ output come from contract.json.
+"""
+import argparse
+import struct
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import subprocess
 import numpy as np
 from PIL import Image
+import contract
 
 here = Path(__file__).resolve().parent
-width, height = 8192, 4096
+FULL_WIDTH = 8192
+HEADER = struct.Struct("<4s3I")
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--size", type=int, default=FULL_WIDTH, help="image width in pixels (even, at least 16)")
+parser.add_argument("--output", type=Path, default=here.parent / contract.SKY["output"])
+args = parser.parse_args()
+if args.size < 16 or args.size % 2:
+    parser.error("--size must be an even number of at least 16")
+width = args.size
+height = width // 2
+channels = contract.SKY["bake_channels"]
+mask_channel = contract.SKY["star_mask_channel"]
 rng = np.random.default_rng(8813)
+
+
+def read_bake(raw):
+    """Validate the C++ header, then return the (height, width, channels) pixel array."""
+    magic, got_width, got_height, got_channels = HEADER.unpack_from(raw)
+    expected = (contract.SKY["bake_header_magic"].encode(), width, height, channels)
+    if (magic, got_width, got_height, got_channels) != expected:
+        raise SystemExit(f"vault output header {(magic, got_width, got_height, got_channels)} != {expected}")
+    payload = np.frombuffer(raw, dtype=np.uint8, offset=HEADER.size)
+    if payload.size != width * height * channels:
+        raise SystemExit(f"vault output has {payload.size} bytes, expected {width * height * channels}")
+    return payload.reshape(height, width, channels).copy()
+
+
 with TemporaryDirectory() as tmp:
     binary = Path(tmp) / "vault"
-    subprocess.run(["clang++", "-std=c++17", "-O3", "-ffast-math", here / "vault.cpp", "-o", binary], check=True)
-    with (Path(tmp) / "light").open("wb") as out:
-        subprocess.run([binary, str(width), "0"], stdout=out, check=True)
-    data = np.fromfile(Path(tmp) / "light", dtype=np.uint8).reshape(height,width,4)
+    (Path(tmp) / "contract.h").write_text(contract.cpp_header())
+    subprocess.run(["clang++", "-std=c++17", "-O3", "-ffast-math", "-I", tmp, here / "vault.cpp", "-o", binary], check=True)
+    data = read_bake(subprocess.run([binary, str(width), "0"], stdout=subprocess.PIPE, check=True).stdout)
 
 # Isotropic stellar distribution, with a denser concentration along the dust plane.
 for count, radius, scale, power in [(115000, 2, .54, 94), (14500, 3, .75, 185), (1650, 8, .90, 319), (107, 18, 1.2, 490)]:
+    count = max(1, round(count * (width / FULL_WIDTH) ** 2))
     x = rng.random(count) * width
     lat = np.arcsin(rng.random(count) * 2 - 1)
     subset = count // 4
@@ -38,8 +73,8 @@ for count, radius, scale, power in [(115000, 2, .54, 94), (14500, 3, .75, 185), 
             profile+=.115*np.exp(-r/(radius*.35))
         if radius > 8:
             profile+=.13*np.exp(-np.abs(xx)*2.5-np.abs(yy)*.16)+.09*np.exp(-np.abs(yy)*2.5-np.abs(xx)*.16)
-        brightness = profile * lum[s,None] * data[yp,xp,3] / 255
+        brightness = profile * lum[s,None] * data[yp,xp,mask_channel] / 255
         rgb = data[yp,xp,:3] + brightness[:,:,None]*tints[s,None,:]
         data[yp,xp,:3] = np.clip(rgb,0,255).astype(np.uint8)
 
-Image.fromarray(data[:,:,:3]).save(here.parent / 'firmament.jpg', quality=97, subsampling=0, optimize=True)
+Image.fromarray(data[:,:,:3]).save(args.output, quality=97, subsampling=0, optimize=True)
