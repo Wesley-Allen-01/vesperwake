@@ -2,11 +2,15 @@
 
 Everything here is free, runs headless on the Mac and fails with a nonzero exit code. The choice of runners is recorded in `docs/adr/0001-headless-test-harness.md`.
 
+## CI
+
+Every PR and every push to `main` runs `scripts/test` on GitHub's Linux runners (`.github/workflows/test.yml`), with the official Godot 4.8 Linux build passed in through `GODOT_BIN`. A second check, `pr-hygiene`, validates the PR body: a `Closes #n` outside comments and a `## Review` section naming the reviewer with `Verdict: pass` (see `.github/pull_request_template.md`). It checks the declaration, not the review itself. Once the `main` ruleset from #32 is enabled, `main` accepts only PRs whose two checks pass on a branch that is up to date with `main`. The `--audio` fixture, performance and visuals are not covered by CI; check them on the Mac. See `docs/adr/0002-linux-ci.md`.
+
 ## Prerequisites
 
 - Godot 4.8 at `.tools/Godot.app` (see the README toolchain section). `scripts/godot` stops with an install message when it is missing.
 - After a fresh checkout or new files, import once: `scripts/godot --headless --editor --import`.
-- Python 3 with `numpy` and `Pillow` for the Python suites: `python3 -m pip install numpy Pillow`.
+- Python 3 with `numpy`, `Pillow` and `markdown-it-py` for the Python suites: `python3 -m pip install numpy Pillow markdown-it-py`.
 - `ffmpeg` is needed only to re-bake sound, not for the tests.
 
 ## Run everything
@@ -30,7 +34,7 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | hud | `scripts/godot --headless --script res://tests/hud/hud_test.gd` | HUD message and pulse timers driven through the HUD's event handlers: a repeated message slides in again, toggles pulse even when they cancel out in one frame, snapshots alone play no pulse. |
 | hud-speedlines | `scripts/godot --headless --script res://tests/hud/speedline_test.gd` | Boost speedlines follow the Motion blur setting: none with it Off, drawn with it On. |
 | menu-input | `scripts/godot --headless -- --menu-input-test` | Menu navigation with synthetic keyboard, pad and stick events through the real input stack. |
-| python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, and the committed icon and hull tile. |
+| python | `python3 -m unittest discover -s tests/python -v` | `sound/tools` DSP and SFX synthesis, the committed icon and hull tile, and the PR body check (`.github/scripts/pr_hygiene.py`). |
 | mission-smoke | `scripts/godot --headless -- --smoke-test` | The whole mission through the scripted pilot. Expect `SMOKE PASS`. |
 | audio (opt-in) | `sh tests/audio/run.sh` | Exports a native macOS fixture app and runs it with the dummy audio driver. Needs `.tools/export_templates/4.8.stable/macos.zip`. Writes `tests/audio/report.json`, then exits 1 if no fresh report was written, the app exited nonzero, or the report lists any failure or a music loop that stopped or failed to wrap. Prints `AUDIO FIXTURE PASS` on success. It takes about 90 s and changes the committed report; restore it with `git checkout tests/audio/report.json` unless you mean to update it. |
 

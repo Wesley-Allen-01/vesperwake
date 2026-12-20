@@ -1,0 +1,75 @@
+# Runs every headless suite (scripts/test) on Linux for each PR and push to main.
+# See docs/adr/0002-linux-ci.md. The macOS audio fixture, performance and visuals stay manual on the Mac.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  # A new push to a PR cancels its stale run; every push to main keeps its own run.
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.8-stable
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip -d ~/godot
+          rm godot.zip
+
+      - name: Check Godot
+        run: |
+          bin="$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          chmod +x "$bin"
+          "$bin" --version
+          echo "GODOT_BIN=$bin" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: python -m pip install numpy Pillow markdown-it-py==4.4.0
+
+      - name: Import assets
+        run: scripts/godot --headless --editor --import > import.log 2>&1 || (cat import.log; exit 1)
+
+      - name: Run scripts/test
+        # bash runs with -eo pipefail, so a failing scripts/test fails the step.
+        run: scripts/test 2>&1 | tee test.log
+        shell: bash
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: |
+            import.log
+            test.log
+          if-no-files-found: ignore
