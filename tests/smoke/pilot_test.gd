@@ -23,6 +23,13 @@ class FakeGame extends RefCounted:
 	func flying() -> bool:
 		return true
 
+# Counts the screenshots the pilot actually starts.
+class CountingPilot extends Smoke:
+	var captures := 0
+	func begin_capture(label: String, settle: float) -> void:
+		captures += 1
+		super(label, settle)
+
 var failures := 0
 var game
 var started := false
@@ -97,17 +104,24 @@ func stages() -> void:
 	check(Smoke.stage_budget(Smoke.Stage.LEG1) == Smoke.DEFAULT_STAGE_TICKS, "other stages use the default budget")
 
 func checkpoints() -> void:
-	var pilot := fresh()
+	var pilot: Smoke = CountingPilot.new()
+	pilot.silent = true
+	pilot.game = FakeGame.new()
 	pilot.capture_dir = "/unused"
 	pilot.on_core_opened({})
-	check(pilot.core_open and pilot.gates.exposed and pilot.pending == "exposed", "first core opening is captured")
+	check(pilot.core_open and pilot.gates.exposed and pilot.pending == "exposed" and pilot.captures == 1,
+		"first core opening starts exactly one capture")
 	pilot.wait = 0
 	pilot.on_core_closed({})
 	check(not pilot.core_open, "core close is seen")
 	pilot.on_core_opened({})
-	check(pilot.core_open and pilot.wait == 0, "a second opening does not repeat the capture")
+	check(pilot.core_open and pilot.captures == 1 and pilot.queued.is_empty(),
+		"a second opening starts no capture and queues none")
 	pilot.go(Smoke.Stage.REPLAY)
 	check(not pilot.gates.exposed and not pilot.core_open, "replay clears the one-shot checkpoints")
+	pilot.wait = 0
+	pilot.on_core_opened({})
+	check(pilot.captures == 2, "the replay's first opening is captured again")
 	pilot = fresh()
 	pilot.capture_dir = "/unused"
 	pilot.benchmark = true

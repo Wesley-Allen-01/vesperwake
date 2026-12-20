@@ -1511,6 +1511,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 - Impact: `phase = ""` is not a real phase; it exists only to defeat the early return. Readers of `score.phase` before load see "", and the smoke state reads as "not sampling" or "nothing pending" through a magic value.
 - Fix direction: Use an explicit `_applied: bool` or a nullable phase, and add explicit sampling and pending flags in smoke.
 - Acceptance check: No `== ""` or `= ""` state checks remain in score.gd or smoke.gd.
+- Scope of the #16 fix: the score (`phase`, `_want`, `_queued`) and the smoke `sampling` flag. The main.gd `attack := ""` and `warning := ""` locations stay open for #13 and #18, and the smoke `pending` capture label is only read while a capture `wait` is running. `tests/smoke/pilot_test.gd` counts the captures the pilot starts.
 
 ### WCR-080: Magic "long ago" timestamps (99.0) and a placeholder divisor (`leg_start := 1.0`)
 

@@ -87,7 +87,8 @@ func phase(id: Catalog.Phase, secs: float, fx_script: Array = []) -> void:
 			if not state["active"] or not state["playing"]:
 				continue
 			if not positions.has(stem) and not out["loops"].has(stem_name(stem)):
-				observe_for = maxf(observe_for, t + float(state["length"]) + 0.5)
+				# The Dummy driver mixes about 12% slower than frame time, so budget a loop plus slack.
+				observe_for = maxf(observe_for, t + float(state["length"]) * 1.25 + 0.5)
 			var position: float = state["position"]
 			if positions.has(stem) and position < positions[stem] - 0.3:
 				out["loops"][stem_name(stem)] = {"wrapped": true, "still_playing": true}
@@ -230,7 +231,7 @@ func run() -> void:
 	score.shutdown()
 	var shutdown_post := []
 	var shutdown_pre := []
-	await record(0.15, shutdown_post, shutdown_pre)
+	await record(0.5, shutdown_post, shutdown_pre) # drain mix already buffered ahead of the stop
 	shutdown_pre.clear()
 	await record(0.25, shutdown_post, shutdown_pre)
 	if shutdown_pre.is_empty() or stats(shutdown_pre, AudioServer.get_mix_rate())["peak"] > 0.0001:

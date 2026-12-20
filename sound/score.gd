@@ -127,8 +127,8 @@ func stem_state(id: Catalog.StemId) -> Dictionary:
 func set_phase(phase: Catalog.Phase) -> void:
 	if _down or _bank == Bank.FAILED:
 		return
-	if not _catalog.phases.has(phase):
-		push_warning("score.gd: unknown phase %s" % phase)
+	if phase == Catalog.Phase.UNSET or not _catalog.phases.has(phase):
+		push_warning("score.gd: no music for phase %s" % phase)
 		return
 	if phase == requested_phase:
 		return
@@ -201,6 +201,14 @@ func _ensure_bus(bus_name: String, db: float) -> String:
 		AudioServer.set_bus_volume_db(i, db)
 	return bus_name
 
+## Why `stream` cannot serve bank file `file`, or "" when it can. Every .ogg is a looping stem or a stinger.
+static func stream_problem(file: String, stream: Resource) -> String:
+	if file.ends_with(".ogg") and not stream is AudioStreamOggVorbis:
+		return "is not an AudioStreamOggVorbis"
+	if not stream is AudioStream:
+		return "is not an AudioStream"
+	return ""
+
 func _request(file: String) -> void:
 	var path := Catalog.BANK_DIR + file
 	if not ResourceLoader.exists(path):
@@ -217,12 +225,11 @@ func _poll_loading() -> void:
 		match ResourceLoader.load_threaded_get_status(path):
 			ResourceLoader.THREAD_LOAD_LOADED:
 				var stream := ResourceLoader.load_threaded_get(path)
-				if _catalog.stems.values().has(file) and not stream is AudioStreamOggVorbis:
-					_load_failures[file] = "%s is not an AudioStreamOggVorbis" % path
-				elif stream is AudioStream:
+				var problem := stream_problem(file, stream)
+				if problem.is_empty():
 					_streams[file] = stream
 				else:
-					_load_failures[file] = "%s is not an AudioStream" % path
+					_load_failures[file] = "%s %s" % [path, problem]
 			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				still.append(file)
 			_:

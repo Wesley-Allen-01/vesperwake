@@ -82,9 +82,10 @@ var stems: Dictionary[StemId, String] = {}
 var paths: PackedStringArray
 var error := ""
 
-func _init() -> void:
-	var data = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST_PATH))
-	if not data is Dictionary or not data.get("bpm") is float or data["bpm"] <= 0.0:
+## `manifest` is the parsed bank manifest; tests pass their own, the game reads MANIFEST_PATH.
+func _init(manifest: Variant = null) -> void:
+	var data = manifest if manifest != null else JSON.parse_string(FileAccess.get_file_as_string(MANIFEST_PATH))
+	if not data is Dictionary or not (data.get("bpm") is float or data.get("bpm") is int) or data["bpm"] <= 0:
 		error = "missing or invalid bank manifest tempo"
 		return
 	beat_seconds = 60.0 / data["bpm"]
@@ -93,19 +94,32 @@ func _init() -> void:
 			error = "missing or invalid bank manifest section: " + section
 			return
 
-	if data["stems"].size() != StemId.size() or data["cues"].size() != Cue.size():
-		error = "bank manifest stem or cue IDs differ from the score catalog"
-		return
+	for key in StemId:
+		if not data["stems"].has(key.to_lower()):
+			error = "bank manifest has no stem: " + key.to_lower()
+			return
+	for key in Cue:
+		if not data["cues"].has(key.to_lower()):
+			error = "bank manifest has no cue: " + key.to_lower()
+			return
+	for key: String in data["stems"]:
+		if not StemId.has(key.to_upper()):
+			error = "bank manifest has an unknown stem: " + key
+			return
+	for key: String in data["cues"]:
+		if not Cue.has(key.to_upper()):
+			error = "bank manifest has an unknown cue: " + key
+			return
 
 	for key in StemId:
-		var file = data["stems"].get(key.to_lower())
+		var file = data["stems"][key.to_lower()]
 		if not _add_path(file, ".ogg"):
 			return
 		stems[StemId[key]] = file
 	for key in Cue:
-		var files = data["cues"].get(key.to_lower())
+		var files = data["cues"][key.to_lower()]
 		if not files is Array or files.is_empty():
-			error = "no variants for cue " + key
+			error = "no variants for cue " + key.to_lower()
 			return
 		var list := PackedStringArray()
 		for file in files:

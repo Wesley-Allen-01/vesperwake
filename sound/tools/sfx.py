@@ -150,6 +150,17 @@ if __name__ == '__main__':
     # Preserve the original shared noise RNG's draw order while taking filenames
     # and the number of variants from the manifest.
     files = BANK["cues"]
+    # Variants the synths can voice: tuple-indexed cues stop at three, the rest are fixed.
+    VARIANTS = {"shot": 3, "enemy_shot": 3, "hit": 3, "kill": 3, "damage": None,
+                "boost": 1, "evolve": 1, "boss": 1, "launch": 1, "ui": 1}
+    for cue, limit in VARIANTS.items():
+        count = len(files.get(cue, []))
+        if count < 1:
+            raise ValueError(f"cue '{cue}' needs at least 1 variant in bank.json")
+        if limit == 1 and count != 1:
+            raise ValueError(f"cue '{cue}' needs exactly 1 variant in bank.json, found {count}")
+        if limit and limit > 1 and count > limit:
+            raise ValueError(f"cue '{cue}' supports at most {limit} variants in bank.json, found {count}")
     def bake(filename, samples):
         to_wav(samples, os.path.join(OUT, filename))
 
