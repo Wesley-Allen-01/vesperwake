@@ -5,6 +5,7 @@ extends Node
 # Part 1 drives MenuNav with a fake clock. Part 2 sends real input events into the running game.
 const MenuNav = preload("res://gameplay/menu_nav.gd")
 const Hints = preload("res://gameplay/hints.gd")
+const Controls = preload("res://gameplay/controls.gd")
 var game
 var failures := 0
 var checks := 0
@@ -237,30 +238,30 @@ func run() -> void:
 	check(game.mapping, "settings: A opened the bindings panel")
 	game.selected = 0
 	send(joy_axis(JOY_AXIS_RIGHT_X, 1.0))
-	game.controls.begin_rebind(0, [JOY_AXIS_RIGHT_X])
+	game.controls.begin_capture(game.controls.action(Controls.AHEAD), [JOY_AXIS_RIGHT_X])
 	send(joy_axis(JOY_AXIS_RIGHT_X, 1.0))
 	await frames(1)
-	check(game.controls.rebinding == 0, "rebind: a stick held when capture began is ignored")
+	check(game.controls.capturing == game.controls.action(Controls.AHEAD), "rebind: a stick held when capture began is ignored")
 	send(joy_axis(JOY_AXIS_RIGHT_X, 0.0))
 	game.selected = 0
 	send(joy_button(JOY_BUTTON_A))
 	await frames(2)
-	check(game.controls.rebinding < 0 and game.controls.bindings[0][1] is InputEventJoypadButton and game.controls.bindings[0][1].button_index == JOY_BUTTON_A, "rebind: A is captured as the binding")
+	check(not game.controls.is_capturing() and game.controls.action(Controls.AHEAD).pad_event is InputEventJoypadButton and game.controls.action(Controls.AHEAD).pad_event.button_index == JOY_BUTTON_A, "rebind: A is captured as the binding")
 	var swapped_ok: bool = game.mode == "options" and game.mapping
 	check(swapped_ok, "rebind: capturing A did not confirm a menu row")
-	game.controls.begin_rebind(0, [])
+	game.controls.begin_capture(game.controls.action(Controls.AHEAD), [])
 	send(joy_button(JOY_BUTTON_B))
 	await frames(2)
-	check(game.controls.rebinding < 0 and game.controls.bindings[0][1].button_index == JOY_BUTTON_B and game.mode == "options", "rebind: B is captured, not back")
-	game.controls.begin_rebind(0, [])
+	check(not game.controls.is_capturing() and game.controls.action(Controls.AHEAD).pad_event.button_index == JOY_BUTTON_B and game.mode == "options", "rebind: B is captured, not back")
+	game.controls.begin_capture(game.controls.action(Controls.AHEAD), [])
 	send(joy_button(JOY_BUTTON_START))
 	await frames(2)
-	check(game.controls.rebinding < 0 and game.mode == "options" and game.mapping, "rebind: Start cancels the capture and stays on the panel")
-	var fire_key: InputEvent = game.controls.bindings[12][0]
-	game.controls.begin_rebind(12, [])
+	check(not game.controls.is_capturing() and game.mode == "options" and game.mapping, "rebind: Start cancels the capture and stays on the panel")
+	var fire_key: InputEvent = game.controls.action(Controls.FIRE).key_event
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
 	send(key(KEY_ESCAPE))
 	await frames(2)
-	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] == fire_key and game.mode == "options", "rebind: Esc cancels the capture and keeps the binding")
+	check(not game.controls.is_capturing() and game.controls.action(Controls.FIRE).key_event == fire_key and game.mode == "options", "rebind: Esc cancels the capture and keeps the binding")
 	game.controls.reset_controls()
 	game.mapping = false
 	game.set_mode("menu")
@@ -268,11 +269,11 @@ func run() -> void:
 	# Hints follow the live bindings. Fire moves to J, Evade to Z, and the aim keys leave the arrows.
 	var defaults: Dictionary = game.hud_data().hints
 	check(_caps(Hints.flight_pages("combat", defaults)).has("LMB") and _caps(Hints.card_entries(defaults)).has("SHIFT"), "hints: defaults show LMB and SHIFT")
-	game.controls.begin_rebind(12, [])
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
 	send(key(KEY_J))
-	game.controls.begin_rebind(14, [])
+	game.controls.begin_capture(game.controls.action(Controls.DODGE), [])
 	send(key(KEY_Z))
-	game.controls.begin_rebind(8, [])
+	game.controls.begin_capture(game.controls.action(Controls.AIM_L), [])
 	send(key(KEY_H))
 	await frames(2)
 	var live: Dictionary = game.hud_data().hints
@@ -283,7 +284,7 @@ func run() -> void:
 	var card := _caps(Hints.card_entries(live))
 	check(card.has("J") and card.has("Z") and not card.has("LMB") and not card.has("SHIFT"), "hints: the pause controls card shows the rebound keys")
 	check(Hints.card_entries(live)[3][1] == "AIM  (OR H/RIGHT/UP/DOWN)", "hints: the aim text follows the aim keys (%s)" % Hints.card_entries(live)[3][1])
-	game.controls.begin_rebind(12, [])
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
 	send(joy_button(JOY_BUTTON_LEFT_SHOULDER))
 	await frames(2)
 	check(_caps(game.pad_keys()).has("LB"), "hints: the controller card shows the rebound button")
@@ -302,17 +303,17 @@ func run() -> void:
 	var nav = MenuNav.new()
 	check(nav.feed(key(KEY_BACKSPACE)) == "pause" and nav.feed(key(KEY_ESCAPE)) == "", "mapping: the menu acts on the new key and not the old one")
 	check(nav.feed(joy_button(JOY_BUTTON_BACK)) == "pause" and nav.feed(joy_button(JOY_BUTTON_START)) == "", "mapping: the menu acts on the new pad button")
-	game.controls.begin_rebind(12, [])
-	var fire_slot0: InputEvent = game.controls.bindings[12][0]
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
+	var fire_slot0: InputEvent = game.controls.action(Controls.FIRE).key_event
 	send(key(KEY_BACKSPACE))
-	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] == fire_slot0, "mapping: the new back key cancels a rebind")
-	game.controls.begin_rebind(12, [])
+	check(not game.controls.is_capturing() and game.controls.action(Controls.FIRE).key_event == fire_slot0, "mapping: the new back key cancels a rebind")
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
 	send(key(KEY_ESCAPE))
-	check(game.controls.rebinding < 0 and game.controls.bindings[12][0] != fire_slot0, "mapping: the old back key is now an ordinary binding")
-	var fire_slot1: InputEvent = game.controls.bindings[12][1]
-	game.controls.begin_rebind(12, [])
+	check(not game.controls.is_capturing() and game.controls.action(Controls.FIRE).key_event != fire_slot0, "mapping: the old back key is now an ordinary binding")
+	var fire_slot1: InputEvent = game.controls.action(Controls.FIRE).pad_event
+	game.controls.begin_capture(game.controls.action(Controls.FIRE), [])
 	send(joy_button(JOY_BUTTON_BACK))
-	check(game.controls.rebinding < 0 and game.controls.bindings[12][1] == fire_slot1, "mapping: the new pad button cancels a rebind")
+	check(not game.controls.is_capturing() and game.controls.action(Controls.FIRE).pad_event == fire_slot1, "mapping: the new pad button cancels a rebind")
 	MenuNav.keys = keys_before
 	MenuNav.pad = pad_before
 	game.controls.reset_controls()

@@ -198,9 +198,9 @@ func rebind_row(prefix: String, event: InputEvent) -> void:
 	var row := goto_row(prefix)
 	check(row >= 0, "menu: %s is listed" % prefix)
 	game.choose(row)
-	check(game.controls.rebinding >= 0 and game.menu_items()[row] == "Press a key or pad input", "menu: %s waits for input" % prefix)
+	check(game.controls.is_capturing() and game.menu_items()[row] == "Press a key or pad input", "menu: %s waits for input" % prefix)
 	send(event)
-	check(game.controls.rebinding < 0 and game.mode == "options" and game.mapping, "menu: %s captured a real event and the panel stayed open" % prefix)
+	check(not game.controls.is_capturing() and game.mode == "options" and game.mapping, "menu: %s captured a real event and the panel stayed open" % prefix)
 
 # Rebind Fire, Strafe R and Drift through the pause menu, the controls panel and real events.
 func remap_through_menu() -> void:
@@ -295,9 +295,9 @@ func pad_routes() -> void:
 	var fire_row := goto_row("Fire")
 	game.choose(fire_row)
 	send(stick(JOY_AXIS_RIGHT_Y, 0.5))
-	check(game.controls.rebinding >= 0, "pad: a half stick push does not bind")
+	check(game.controls.is_capturing(), "pad: a half stick push does not bind")
 	send(stick(JOY_AXIS_RIGHT_Y, -0.95))
-	check(game.controls.rebinding < 0, "pad: a full stick push binds")
+	check(not game.controls.is_capturing(), "pad: a full stick push binds")
 	check(game.menu_items()[fire_row].ends_with("RS Y−"), "pad: Fire's row shows RS Y− (%s)" % game.menu_items()[fire_row])
 	send(stick(JOY_AXIS_RIGHT_Y, 0.0))
 	game.choose(row_starting("Back"))

@@ -45,21 +45,18 @@ func axis(index: int, value: float) -> InputEventJoypadMotion:
 
 # ---- probes: what the game and the player observe --------------------------------------------------------------
 
-# Row of an action in the controls menu. The only place the test touches the table's layout.
-func row_of(controls, id: String) -> int:
-	for i in controls.ACTIONS.size():
-		if controls.ACTIONS[i][0] == id:
-			return i
-	return -1
-
+# Rebinding helpers. Actions are looked up by ID, never by row.
 func key_event(controls, id: String) -> InputEvent:
-	return controls.bindings[row_of(controls, id)][0]
+	return controls.action(id).key_event
 
 func pad_event(controls, id: String) -> InputEvent:
-	return controls.bindings[row_of(controls, id)][1]
+	return controls.action(id).pad_event
+
+func begin(controls, id: String, held := []) -> void:
+	controls.begin_capture(controls.action(id), held)
 
 func rebind(controls, id: String, event: InputEvent) -> bool:
-	controls.begin_rebind(row_of(controls, id), [])
+	begin(controls, id)
 	return controls.capture(event)
 
 # A short, comparable description of an InputMap event, independent of the controls module.
@@ -139,14 +136,16 @@ func _initialize() -> void:
 	legacy_file()
 	reset_file()
 	unknown_axis_label()
+	shuffled_table()
+	invalid_saved_entries()
 	quit(1 if failures > 0 else 0)
 
 func defaults_and_order() -> void:
 	var controls = fresh()
 	expect_default_map("defaults: InputMap holds the original keyboard, mouse, button, stick and trigger bindings")
 	var ids := []
-	for row in controls.ACTIONS:
-		ids.append(row[0])
+	for entry in controls.actions:
+		ids.append(str(entry.id))
 	check(ids == ORDER, "defaults: actions keep the original menu order")
 	var rows: Array = controls.rows()
 	check(rows.size() == 8 and rows[0] == "Thrust   W / LS Y−" and rows[1] == "Reverse   S / LS Y+", "defaults: first page shows Thrust and Reverse with their labels (%s)" % [rows.slice(0, 2)])
@@ -191,7 +190,7 @@ func capture_keys_and_mouse() -> void:
 	check(rebind(controls, "fire", key(KEY_J)), "capture: a key press is captured")
 	check(map_of("fire") == ["axis:5+", "key:%d" % KEY_J], "capture: Fire moved from the mouse button to J in InputMap (%s)" % [map_of("fire")])
 	check(controls.label_for(key_event(controls, "fire")) == "J", "capture: the controls row now shows J")
-	check(controls.rebinding < 0, "capture: capture mode ends after a binding")
+	check(not controls.is_capturing(), "capture: capture mode ends after a binding")
 	var written := ConfigFile.new()
 	written.load(path)
 	var stored = written.get_value("fire", "0", null)
@@ -212,21 +211,21 @@ func capture_pad() -> void:
 	check(rebind(controls, "power", button(JOY_BUTTON_RIGHT_STICK)), "capture: a controller button is captured")
 	check(map_of("power") == ["key:%d" % KEY_R, "pad:%d" % JOY_BUTTON_RIGHT_STICK], "capture: Power's controller binding moved, its key stayed")
 	check(map_of("target") == ["key:%d" % KEY_TAB, "pad:%d" % JOY_BUTTON_Y], "capture: the displaced Lock took Power's old button (%s)" % [map_of("target")])
-	check(rebind(controls, "dodge", button(JOY_BUTTON_START)) == true and controls.rebinding < 0, "capture: Start cancels instead of binding")
+	check(rebind(controls, "dodge", button(JOY_BUTTON_START)) == true and not controls.is_capturing(), "capture: Start cancels instead of binding")
 	check(map_of("dodge") == ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "capture: the cancelled row kept its binding")
 	reset_file()
 
 func capture_axes() -> void:
 	var controls = fresh()
-	controls.begin_rebind(row_of(controls, "ahead"), [])
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.79)) and controls.rebinding >= 0, "axis: a 0.79 deflection is ignored")
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.79)) and controls.rebinding >= 0, "axis: a -0.79 deflection is ignored")
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.0)) and controls.rebinding >= 0, "axis: a neutral stick is ignored")
+	begin(controls, "ahead", [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.79)) and controls.is_capturing(), "axis: a 0.79 deflection is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.79)) and controls.is_capturing(), "axis: a -0.79 deflection is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.0)) and controls.is_capturing(), "axis: a neutral stick is ignored")
 	check(controls.capture(axis(JOY_AXIS_RIGHT_X, 0.9)), "axis: a larger push is captured")
 	check(map_of("ahead") == ["axis:2+", "key:%d" % KEY_W], "axis: the positive direction is kept (%s)" % [map_of("ahead")])
 	check(controls.label_for(pad_event(controls, "ahead")) == "RS X+", "axis: the row shows RS X+")
 	check(map_of("aim_r") == ["axis:1-", "key:%d" % KEY_RIGHT], "axis: aim_r, which owned RS X+, took Thrust's old stick direction (%s)" % [map_of("aim_r")])
-	controls.begin_rebind(row_of(controls, "back"), [])
+	begin(controls, "back", [])
 	check(controls.capture(axis(JOY_AXIS_LEFT_X, -1.0)), "axis: full negative deflection is captured")
 	check(map_of("back") == ["axis:0-", "key:%d" % KEY_S], "axis: the negative direction is kept (%s)" % [map_of("back")])
 	check(controls.label_for(pad_event(controls, "back")) == "LS X−", "axis: the row shows LS X−")
@@ -234,9 +233,9 @@ func capture_axes() -> void:
 	check(map_of("drift") == ["axis:4+", "key:%d" % KEY_F] and controls.label_for(pad_event(controls, "drift")) == "LT", "axis: a trigger is captured and labelled LT")
 	check(map_of("boost").has("pad:%d" % JOY_BUTTON_B), "axis: the displaced Boost took Drift's old button (%s)" % [map_of("boost")])
 	# A stick held when capture starts cannot become the binding until it returns to neutral.
-	controls.begin_rebind(row_of(controls, "view"), [JOY_AXIS_RIGHT_Y])
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 1.0)) and controls.rebinding >= 0, "axis: a stick held at the start is ignored")
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 0.2)) and controls.rebinding >= 0, "axis: returning to neutral does not bind")
+	begin(controls, "view", [JOY_AXIS_RIGHT_Y])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 1.0)) and controls.is_capturing(), "axis: a stick held at the start is ignored")
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_Y, 0.2)) and controls.is_capturing(), "axis: returning to neutral does not bind")
 	check(controls.capture(axis(JOY_AXIS_RIGHT_Y, 1.0)), "axis: the same stick binds after it has been neutral")
 	check(map_of("view").has("axis:3+"), "axis: the released stick direction is bound to Camera")
 	reset_file()
@@ -245,28 +244,28 @@ func capture_axes() -> void:
 # comparison binds it. These two fail on the original module.
 func axis_threshold() -> void:
 	var controls = fresh()
-	controls.begin_rebind(row_of(controls, "ahead"), [])
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.8)) and controls.rebinding >= 0, "axis threshold: exactly 0.8 is ignored")
-	controls.rebinding = -1
-	controls.begin_rebind(row_of(controls, "ahead"), [])
-	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.8)) and controls.rebinding >= 0, "axis threshold: exactly -0.8 is ignored")
+	begin(controls, "ahead", [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.8)) and controls.is_capturing(), "axis threshold: exactly 0.8 is ignored")
+	controls.capturing = null
+	begin(controls, "ahead", [])
+	check(not controls.capture(axis(JOY_AXIS_RIGHT_X, -0.8)) and controls.is_capturing(), "axis threshold: exactly -0.8 is ignored")
 	reset_file()
 
 func cancel_and_ignored() -> void:
 	var controls = fresh()
 	var before := snapshot()
-	controls.begin_rebind(row_of(controls, "fire"), [])
-	check(controls.capture(key(KEY_ESCAPE)) and controls.rebinding < 0, "cancel: Esc ends capture")
-	controls.begin_rebind(row_of(controls, "fire"), [])
-	check(controls.capture(button(JOY_BUTTON_START)) and controls.rebinding < 0, "cancel: Start ends capture")
+	begin(controls, "fire", [])
+	check(controls.capture(key(KEY_ESCAPE)) and not controls.is_capturing(), "cancel: Esc ends capture")
+	begin(controls, "fire", [])
+	check(controls.capture(button(JOY_BUTTON_START)) and not controls.is_capturing(), "cancel: Start ends capture")
 	check(snapshot() == before, "cancel: nothing changed in InputMap")
 	check(not FileAccess.file_exists(path), "cancel: nothing was saved")
-	controls.begin_rebind(row_of(controls, "fire"), [])
+	begin(controls, "fire", [])
 	var ignored := [key(KEY_J, false), key(KEY_J, true, true), mouse(MOUSE_BUTTON_LEFT, false), button(JOY_BUTTON_A, false),
 		InputEventMouseMotion.new(), InputEventScreenTouch.new()]
 	var all_ignored := true
 	for event in ignored:
-		if controls.capture(event) or controls.rebinding < 0: all_ignored = false
+		if controls.capture(event) or not controls.is_capturing(): all_ignored = false
 	check(all_ignored, "ignored: releases, key echo, motion and unrelated events leave capture waiting")
 	check(snapshot() == before, "ignored: InputMap is untouched")
 	reset_file()
@@ -405,3 +404,46 @@ func legacy_file() -> void:
 func unknown_axis_label() -> void:
 	var controls = fresh()
 	check(controls.label_for(axis(JOY_AXIS_SDL_MAX, 1.0)) != "" and controls.label_for(axis(JOY_AXIS_SDL_MAX, -1.0)) != "", "labels: an unknown axis gets a fallback label")
+
+# Row order is presentation only. With the table reversed, defaults, the B fallback, rebinding, Defaults and a
+# saved original flight.cfg all behave the same.
+func shuffled_table() -> void:
+	reset_file()
+	Controls.save_path = path
+	var table := Controls.default_actions()
+	table.reverse()
+	var controls = Controls.new(table)
+	expect_default_map("shuffled: defaults and the boost fallback do not depend on row order")
+	check(controls.actions[0].id == &"target" and controls.rows()[0].begins_with("Lock"), "shuffled: the menu follows the table order")
+	rebind(controls, "drift", key(KEY_B))
+	check(not map_of("boost").has("key:%d" % KEY_B) and map_of("drift").has("key:%d" % KEY_B), "shuffled: B moves off Boost when another action claims it")
+	rebind(controls, "left", axis(JOY_AXIS_RIGHT_X, 0.9))
+	check(map_of("left").has("axis:2+") and map_of("aim_r").has("axis:0-"), "shuffled: axis rebinding and swaps hold (%s / %s)" % [map_of("left"), map_of("aim_r")])
+	controls.reset_controls()
+	expect_default_map("shuffled: Defaults restores everything")
+	reset_file()
+	var shuffled_legacy := Controls.default_actions()
+	shuffled_legacy.reverse()
+	Controls.save_path = LEGACY
+	var loaded = Controls.new(shuffled_legacy)
+	check(map_of("fire") == ["axis:5+", "key:%d" % KEY_J] and map_of("ahead").has("axis:3-") and map_of("left").has("axis:4+"),
+		"shuffled: the original flight.cfg loads by action ID, not row (%s)" % [map_of("fire")])
+	check(map_of("boost").count("key:%d" % KEY_B) == 1, "shuffled: the legacy Boost on B has no duplicate")
+	loaded.persist = false
+
+# Saved entries of the wrong kind or an unusable key fall back to the defaults instead of binding nonsense.
+func invalid_saved_entries() -> void:
+	reset_file()
+	var bad := ConfigFile.new()
+	bad.set_value("fire", "0", button(JOY_BUTTON_A))      # a controller button in the keyboard column
+	bad.set_value("fire", "1", key(KEY_J))                # a key in the controller column
+	bad.set_value("ahead", "0", "W")                      # not an event at all
+	bad.set_value("dodge", "0", InputEventKey.new())      # a key event with no key
+	bad.set_value("drift", "0", key(KEY_K))               # one valid entry among them
+	bad.save(path)
+	fresh()
+	check(map_of("fire") == ["axis:5+", "mouse:%d" % MOUSE_BUTTON_LEFT], "invalid saved: wrong-kind entries use the defaults (%s)" % [map_of("fire")])
+	check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W], "invalid saved: a non-event entry uses the default")
+	check(map_of("dodge") == ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "invalid saved: a keyless key event uses the default")
+	check(map_of("drift") == ["key:%d" % KEY_K, "pad:%d" % JOY_BUTTON_B], "invalid saved: valid entries still load")
+	reset_file()

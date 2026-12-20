@@ -4,9 +4,11 @@ extends RefCounted
 # the survey, three waves, the armored boss, defeat by standing still, retry and replay.
 # Pass -- --smoke-test [--pilot=expert|novice|lazy] [--capture-dir=/absolute/path] or -- --benchmark.
 # Every stage, style, profile and checkpoint is typed, so a typo fails instead of passing.
+const Controls = preload("res://gameplay/controls.gd")
 const Power = preload("res://gameplay/power.gd")
 const DT = 1.0 / 60.0
-const HELD = ["ahead","back","left","right","up","down","aim_l","aim_r","aim_u","aim_d","fire","boost","roll_l","roll_r"]
+const HELD: Array[StringName] = [Controls.AHEAD, Controls.BACK, Controls.LEFT, Controls.RIGHT, Controls.UP, Controls.DOWN,
+	Controls.AIM_L, Controls.AIM_R, Controls.AIM_U, Controls.AIM_D, Controls.FIRE, Controls.BOOST, Controls.ROLL_L, Controls.ROLL_R]
 
 # The pilot's script, in order. `go()` is the only code that changes `stage`.
 enum Stage { MENU, SETTINGS, CONTROLS, LAUNCH, LEG1, ASTRAY, LEG2, GATE, FIGHT, BOSS, REPLAY, IDLE, RETRY, DONE }
@@ -280,11 +282,11 @@ func run_stage() -> void:
 		Stage.LAUNCH:
 			if game.mission_time >= 1.3:
 				check(game.pilot.position.z < -60.0, "flight responds to thrust")
-				game.action_pressed("drift")
-				game.action_pressed("power")
-				game.action_pressed("dodge")
+				game.action_pressed(Controls.DRIFT)
+				game.action_pressed(Controls.POWER)
+				game.action_pressed(Controls.DODGE)
 				check(game.flight.drift and game.flight.power == Power.Mode.ENGINES and game.flight.dodge > 0.0, "drift, power, evade")
-				game.action_pressed("drift")
+				game.action_pressed(Controls.DRIFT)
 				game.back()
 				check(game.mode == "paused", "pause")
 				game.choose(0)
@@ -298,13 +300,13 @@ func run_stage() -> void:
 				sample("quiet")
 			if game.mission_time >= 7.0 and not gates.cockpit:
 				gates.cockpit = true
-				game.action_pressed("view")
+				game.action_pressed(Controls.VIEW)
 				check(game.cockpit and game.cockpit_view.visible and not game.exterior.visible, "cockpit")
 				hold("cockpit", SETTLE_SHORT)
 			if game.leg >= 1:
 				check(game.mission_time > 10.0, "survey takes flying time")
 				if game.cockpit:
-					game.action_pressed("view")
+					game.action_pressed(Controls.VIEW)
 				hold("beacon", SETTLE_SHORT)
 				go(Stage.ASTRAY)
 		Stage.ASTRAY:
@@ -323,9 +325,9 @@ func run_stage() -> void:
 		Stage.GATE:
 			if game.mode == "combat":
 				check(game.enemies.size() == 3 and game.wave == 1, "first wave emerges")
-				game.action_pressed("target")
+				game.action_pressed(Controls.TARGET)
 				check(game.locked, "target lock")
-				game.action_pressed("target")
+				game.action_pressed(Controls.TARGET)
 				check(not game.locked, "lock release")
 				go(Stage.FIGHT)
 		Stage.FIGHT:
@@ -357,10 +359,10 @@ func run_stage() -> void:
 					hold("boss-close", SETTLE_SHORT)
 				if core_open and gates.exposed and not gates.boss_cockpit and not game.cockpit:
 					gates.boss_cockpit = true
-					game.action_pressed("view")
+					game.action_pressed(Controls.VIEW)
 					hold("boss-cockpit", SETTLE_SHORT)
 				if not core_open and gates.exposed and game.cockpit:
-					game.action_pressed("view")
+					game.action_pressed(Controls.VIEW)
 			if game.mode == "victory":
 				var stats: Dictionary = game.stats
 				check(game.hull > 0.0 and game.enemies.is_empty(), "victory")
@@ -416,7 +418,7 @@ func fresh_rng_state() -> int:
 	probe.seed = game.RNG_SEED
 	return probe.state
 
-func press(action: String, strength := 1.0) -> void:
+func press(action: StringName, strength := 1.0) -> void:
 	if strength > 0.01:
 		Input.action_press(action, minf(1.0, strength))
 
@@ -429,16 +431,16 @@ func steer_at(point: Vector3, gain := 2.6) -> float:
 	if look.length_squared() < 0.0001: return 0.0
 	look = look.normalized()
 	var steer := (Vector2(atan2(look.x, -look.z), -asin(clampf(look.y, -1.0, 1.0))) * gain).limit_length(1.0)
-	press("aim_r", steer.x)
-	press("aim_l", -steer.x)
-	press("aim_d", steer.y)
-	press("aim_u", -steer.y)
+	press(Controls.AIM_R, steer.x)
+	press(Controls.AIM_L, -steer.x)
+	press(Controls.AIM_D, steer.y)
+	press(Controls.AIM_U, -steer.y)
 	return look.angle_to(Vector3.FORWARD)
 
 func strafe(world_dir: Vector3, amount := 1.0) -> void:
 	var local: Vector3 = game.pilot.basis.inverse() * world_dir
-	press("right" if local.x > 0.0 else "left", absf(local.x) * amount)
-	press("up" if local.y > 0.0 else "down", absf(local.y) * amount)
+	press(Controls.RIGHT if local.x > 0.0 else Controls.LEFT, absf(local.x) * amount)
+	press(Controls.UP if local.y > 0.0 else Controls.DOWN, absf(local.y) * amount)
 
 # Where to aim at a foe, worked out from what the pilot sees: its position now and how far it moved
 # since the last tick. This is deliberately not the game's own intercept(), so a change to the
@@ -478,7 +480,7 @@ func drive() -> void:
 			var spot: Vector3 = game.BEACONS[game.leg].pos
 			var out: Vector3 = (game.pilot.position - spot).normalized()
 			steer_at(game.pilot.position + out * 600.0)
-			press("ahead")
+			press(Controls.AHEAD)
 		Style.FIGHT: fight()
 		Style.BOSS: fight_boss()
 
@@ -486,19 +488,19 @@ func fly_to(spot: Vector3) -> void:
 	var dist: float = game.pilot.position.distance_to(spot)
 	var error := steer_at(spot)
 	if error < 0.6 and dist > 150.0:
-		press("ahead")
+		press(Controls.AHEAD)
 		if dist > 500.0 and game.flight.energy > 0.6 and error < 0.2:
-			press("boost")
+			press(Controls.BOOST)
 
 func want_power(wanted: Power.Mode) -> void:
 	if game.flight.power != wanted:
-		game.action_pressed("power")
+		game.action_pressed(Controls.POWER)
 
 func fight() -> void:
 	if profile == Profile.LAZY:
 		if not game.locked:
-			game.action_pressed("target")
-		press("fire")
+			game.action_pressed(Controls.TARGET)
+		press(Controls.FIRE)
 		return
 	want_power(Power.Mode.WEAPONS)
 	var foe: Dictionary = game.target if not game.target.is_empty() else game.nearest_target(true)
@@ -507,11 +509,11 @@ func fight() -> void:
 	var error := steer_at(lead_at(foe))
 	var dist: float = foe.node.position.distance_to(game.pilot.position)
 	if error < 0.07 and dist < 400.0:
-		press("fire")
+		press(Controls.FIRE)
 	if dist > 190.0:
-		press("ahead")
+		press(Controls.AHEAD)
 	elif dist < 95.0:
-		press("back")
+		press(Controls.BACK)
 	evade()
 
 func fight_boss() -> void:
@@ -527,11 +529,11 @@ func fight_boss() -> void:
 	var error := steer_at(lead_at(boss) if core_open else boss.node.position)
 	var dist: float = boss.node.position.distance_to(game.pilot.position)
 	if error < 0.1 and (core_open or boss.mode == "enter"):
-		press("fire")
+		press(Controls.FIRE)
 	if dist > 175.0:
-		press("ahead")
+		press(Controls.AHEAD)
 	elif dist < 110.0:
-		press("back")
+		press(Controls.BACK)
 	evade()
 
 # Steer clear of the closest approach of every hostile bolt, rolling through the last-moment ones.
@@ -556,7 +558,7 @@ func evade() -> void:
 	if not push.is_zero_approx():
 		strafe(push.normalized())
 	if urgent and profile == Profile.EXPERT and game.flight.energy > 0.3 and game.flight.dodge <= 0.0:
-		game.action_pressed("dodge")
+		game.action_pressed(Controls.DODGE)
 
 func done() -> void:
 	release()

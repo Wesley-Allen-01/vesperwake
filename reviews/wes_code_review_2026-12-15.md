@@ -67,7 +67,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-007 | The audio fixture's expected stream count is a separate constant and is wrong (37 vs 33) | high | Confirmed | SS | tests/audio/fixture/main.gd:84 | fixed (PR #27) | #7 |
 | WCR-008 | The HUD reads the boolean motion-blur setting as a float, so speedlines ignore it | high | Confirmed | SO | ui/hud.gd:828 | fixed (PR #23) | #6 |
 | WCR-009 | The audio fixture records failures but always exits 0 | high | Confirmed | CT | tests/audio/fixture/main.gd:150 | fixed (PR #27) | #7 |
-| WCR-010 | The controls table is positional: magic row numbers, signed-int encoding, `apply(13)` | medium | Confirmed | IT, SE, SS, SV, IS | gameplay/controls.gd:5 | open | #14 |
+| WCR-010 | The controls table is positional: magic row numbers, signed-int encoding, `apply(13)` | medium | Confirmed | IT, SE, SS, SV, IS | gameplay/controls.gd:5 | fixed (PR #TBD) | #14 |
 | WCR-011 | Audio FX and MIX tables are positional arrays tied to stem order | medium | Confirmed | IT, SE, SS | sound/score.gd:11 | open | #16 |
 | WCR-012 | Per-ship "art" Dictionary is an untyped record shared across files | medium | Confirmed | IT | art/models.gd:44 | open | #15 |
 | WCR-013 | Bolts, sparks, obstacles, stats and beacons are anonymous Dictionaries | medium | Confirmed | IT | main.gd:1148 | open | #21 |
@@ -79,7 +79,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-019 | Off-screen or absent screen position is encoded as `Vector2(-1,-1)` | medium | Confirmed | SV, SS | main.gd:1256 | open | #18 |
 | WCR-020 | `next_wave` and `gate_timer` use -1.0 to mean "not scheduled" | medium | Confirmed | SV | main.gd:86 | open | #20 |
 | WCR-021 | Power presets depend on ordinals and display abbreviations | medium | Confirmed | SE, SS | main.gd:24 | open | #2 |
-| WCR-022 | Flight action names are repeated strings across controls, main and smoke | medium | Confirmed | SE | gameplay/controls.gd:5 | open | #14 |
+| WCR-022 | Flight action names are repeated strings across controls, main and smoke | medium | Confirmed | SE | gameplay/controls.gd:5 | fixed (PR #TBD) | #14 |
 | WCR-023 | Ship kind tags are repeated strings, and an invalid kind builds an empty node | medium | Confirmed | SE, SO | art/models.gd:25 | open | #15 |
 | WCR-024 | Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim` | medium | Confirmed | SE | main.gd:909 | open | #13 |
 | WCR-025 | Boss attack properties are spread across keyed lookups by attack name | medium | Confirmed | SE, SS | main.gd:941 | open | #13 |
@@ -108,7 +108,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-048 | The audio bank can report ready with required assets missing | medium | Confirmed | SO | sound/score.gd:211 | fixed (PR #27) | #7 |
 | WCR-049 | The mission pilot depends on the rules it is meant to check | medium | Confirmed | CT | gameplay/smoke.gd:343 | fixed (PR #26) | #12 |
 | WCR-050 | Native input routing and menu navigation bypass the smoke assertions | medium | Confirmed | CT | gameplay/smoke.gd:157 | open | #19 |
-| WCR-051 | Binding capture, conflicts and persistence have no round-trip test | medium | Confirmed | CT | gameplay/controls.gd:109 | open | #14 |
+| WCR-051 | Binding capture, conflicts and persistence have no round-trip test | medium | Confirmed | CT | gameplay/controls.gd:109 | fixed (PR #TBD) | #14 |
 | WCR-052 | Flight and resource checks stop at control toggles | medium | Confirmed | CT | main.gd:540 | open | #2 |
 | WCR-053 | Collision and obstacle contracts lack boundary tests | medium | Confirmed | CT | main.gd:609 | open | #21 |
 | WCR-054 | Survey checks omit scan boundaries and fallback timing | medium | Confirmed | CT | main.gd:664 | open | #20 |
@@ -139,7 +139,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-079 | Empty string means "unset" in the score and smoke state | low | Confirmed | SV | sound/score.gd:225 | open | #16 |
 | WCR-080 | Magic "long ago" timestamps (99.0) and a placeholder divisor (`leg_start := 1.0`) | low | Likely | SV | ui/hud.gd:85 | open | #18 |
 | WCR-081 | `cue()` uses `Vector3.INF` to mean "no position" | low | Confirmed | SV | main.gd:247 | open | #16 |
-| WCR-082 | Controller labels rely on engine enum ordinals | low | Confirmed | SE | gameplay/controls.gd:98 | open | #14 |
+| WCR-082 | Controller labels rely on engine enum ordinals | low | Confirmed | SE | gameplay/controls.gd:98 | fixed (PR #TBD) | #14 |
 | WCR-083 | Unmatched smoke styles release all controls | low | Confirmed | SE | gameplay/smoke.gd:317 | fixed (PR #26) | #12 |
 | WCR-084 | Smoke checkpoint names are repeated across guards and timing overrides | low | Confirmed | SE | gameplay/smoke.gd:187 | fixed (PR #26) | #12 |
 | WCR-085 | Burst mesh selection treats unknown kinds as spheres | low | Confirmed | SE | gameplay/effects.gd:12 | open | #21 |
@@ -340,7 +340,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-010: The controls table is positional: magic row numbers, signed-int encoding, `apply(13)`
 
-- Status: open
+- Status: fixed (PR #TBD)
 - Issue: #14
 - Severity: medium
 - Confidence: Confirmed
@@ -554,7 +554,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-022: Flight action names are repeated strings across controls, main and smoke
 
-- Status: open
+- Status: fixed (PR #TBD)
 - Issue: #14
 - Severity: medium
 - Confidence: Confirmed
@@ -1044,7 +1044,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-051: Binding capture, conflicts and persistence have no round-trip test
 
-- Status: open
+- Status: fixed (PR #TBD)
 - Issue: #14
 - Severity: medium
 - Confidence: Confirmed
@@ -1547,7 +1547,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-082: Controller labels rely on engine enum ordinals
 
-- Status: open
+- Status: fixed (PR #TBD)
 - Issue: #14
 - Severity: low
 - Confidence: Confirmed
