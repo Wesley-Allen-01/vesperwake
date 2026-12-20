@@ -8,6 +8,7 @@ extends SceneTree
 # Exits 0 on success and 1 when any check fails.
 
 const Controls = preload("res://gameplay/controls.gd")
+const Smoke = preload("res://gameplay/smoke.gd")
 const DT := 1.0 / 60.0
 
 var failures := 0
@@ -121,6 +122,7 @@ func run() -> void:
 	discrete_defaults()
 	remap_through_menu()
 	remapped_held()
+	pilot_under_remaps()
 	remapped_discrete()
 	pad_routes()
 	persisted_restart()
@@ -338,3 +340,29 @@ func persisted_restart() -> void:
 	var again = Controls.new()
 	again.page = 0
 	check(again.rows() == defaults, "restart: Defaults was saved")
+
+func friendly_bolts() -> int:
+	return game.bolts.filter(func(bolt): return not bolt.hostile).size()
+
+# The real smoke pilot, not a hand-pressed action: its own fight code presses its Fire action, which must
+# follow the remap (Fire is on J here and the left mouse button no longer fires).
+func pilot_under_remaps() -> void:
+	game.spawn_wave(1)
+	game.change_phase("combat")
+	step(0.5)
+	var pilot := Smoke.new()
+	pilot.silent = true
+	pilot.game = game
+	pilot.profile = Smoke.Profile.LAZY
+	pilot.style = Smoke.Style.FIGHT
+	game.fire_delay = 0.0
+	var before := friendly_bolts()
+	for i in 30:
+		pilot.drive()
+		game.step(DT)
+	var held: bool = Input.is_action_pressed(Controls.FIRE)
+	pilot.release()
+	check(held and friendly_bolts() > before, "pilot: the smoke pilot's fight code fires the remapped Fire action (%d new bolts)" % (friendly_bolts() - before))
+	check(not Input.is_action_pressed(Controls.FIRE), "pilot: releasing lets go of Fire")
+	check(hud("locked"), "pilot: the pilot locked a target")
+	step(1.0)

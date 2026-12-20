@@ -138,6 +138,10 @@ func _initialize() -> void:
 	unknown_axis_label()
 	shuffled_table()
 	invalid_saved_entries()
+	malformed_payloads()
+	float_threshold()
+	encapsulation()
+	config_slot_keys()
 	quit(1 if failures > 0 else 0)
 
 func defaults_and_order() -> void:
@@ -446,4 +450,110 @@ func invalid_saved_entries() -> void:
 	check(map_of("ahead") == ["axis:1-", "key:%d" % KEY_W], "invalid saved: a non-event entry uses the default")
 	check(map_of("dodge") == ["key:%d" % KEY_SHIFT, "pad:%d" % JOY_BUTTON_A], "invalid saved: a keyless key event uses the default")
 	check(map_of("drift") == ["key:%d" % KEY_K, "pad:%d" % JOY_BUTTON_B], "invalid saved: valid entries still load")
+	reset_file()
+
+# ---- review round 1 --------------------------------------------------------------------------------------------
+
+func with_saved(id: String, slot: int, event: Variant) -> Object:
+	reset_file()
+	var cfg := ConfigFile.new()
+	cfg.set_value(id, str(slot), event)
+	cfg.save(path)
+	return fresh()
+
+# Events with an impossible payload must neither load over a working default nor be captured.
+func malformed_payloads() -> void:
+	var zero_mouse := InputEventMouseButton.new()           # button index 0 is MOUSE_BUTTON_NONE
+	var far_mouse := InputEventMouseButton.new()
+	far_mouse.button_index = 99
+	var no_key := InputEventKey.new()
+	var no_button := InputEventJoypadButton.new()
+	no_button.button_index = JOY_BUTTON_INVALID
+	var no_axis := axis(JOY_AXIS_INVALID, 1.0)
+	var flat_trigger := axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	var half_stick := axis(JOY_AXIS_LEFT_X, 0.5)
+	var bad_key_slot := {"zero mouse button": zero_mouse, "mouse button 99": far_mouse, "keyless key": no_key}
+	var bad_pad_slot := {"invalid pad button": no_button, "invalid axis": no_axis, "trigger at 0.0": flat_trigger, "stick at 0.5": half_stick}
+	for name in bad_key_slot:
+		var c = with_saved("drift", 0, bad_key_slot[name])
+		check(map_of("drift") == ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B], "malformed load: %s keeps the default (%s)" % [name, map_of("drift")])
+	for name in bad_pad_slot:
+		var c = with_saved("drift", 1, bad_pad_slot[name])
+		check(map_of("drift") == ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B], "malformed load: %s keeps the default (%s)" % [name, map_of("drift")])
+	var controls = fresh()
+	for name in {"zero mouse button": zero_mouse, "mouse button 99": far_mouse, "invalid pad button": no_button, "invalid axis": no_axis}:
+		var event: InputEvent = {"zero mouse button": zero_mouse, "mouse button 99": far_mouse, "invalid pad button": no_button, "invalid axis": no_axis}[name]
+		event = event.duplicate()
+		event.set("pressed", true) if not (event is InputEventJoypadMotion) else null
+		begin(controls, "drift")
+		check(not controls.capture(event) and controls.is_capturing(), "malformed capture: %s is ignored" % name)
+		controls.capturing = null
+	check(map_of("drift") == ["key:%d" % KEY_F, "pad:%d" % JOY_BUTTON_B], "malformed capture: nothing was bound")
+	# Legitimate bindings with no special label still load and keep a readable fallback.
+	var odd_mouse := InputEventMouseButton.new()
+	odd_mouse.button_index = MOUSE_BUTTON_XBUTTON1
+	var c1 = with_saved("drift", 0, odd_mouse)
+	check(map_of("drift").has("mouse:%d" % MOUSE_BUTTON_XBUTTON1) and c1.label_for(odd_mouse) == "Mouse 8", "legit load: an extra mouse button loads and is labelled Mouse 8")
+	var odd_button := button(99)
+	var c2 = with_saved("drift", 1, odd_button)
+	check(map_of("drift").has("pad:99") and c2.label_for(odd_button) == "Pad 99", "legit load: an unlisted pad button loads and is labelled Pad 99")
+	var odd_axis := axis(JOY_AXIS_SDL_MAX, -1.0)
+	var c3 = with_saved("drift", 1, odd_axis)
+	check(map_of("drift").has("axis:%d-" % JOY_AXIS_SDL_MAX) and c3.label_for(odd_axis) == "Axis %d−" % JOY_AXIS_SDL_MAX, "legit load: an unlisted axis loads and is labelled Axis 6−")
+	reset_file()
+
+# The nearest 32-bit float above `value`, the next magnitude an input device can report.
+func next_float(value: float) -> float:
+	var bytes := PackedByteArray()
+	bytes.resize(4)
+	bytes.encode_float(0, value)
+	bytes.encode_u32(0, bytes.decode_u32(0) + 1)
+	return bytes.decode_float(0)
+
+func float_threshold() -> void:
+	var up := next_float(0.8)
+	check(up > 0.8 and up < 0.80001, "float: the next 32-bit value above 0.8 is %.9f" % up)
+	for sign in [1.0, -1.0]:
+		var controls = fresh()
+		begin(controls, "ahead")
+		check(not controls.capture(axis(JOY_AXIS_RIGHT_X, 0.8 * sign)) and controls.is_capturing(), "float: exactly %s0.8 is ignored" % ("" if sign > 0 else "-"))
+		check(controls.capture(axis(JOY_AXIS_RIGHT_X, up * sign)), "float: the next representable magnitude %s%.9f binds" % ["" if sign > 0 else "-", up])
+		check(map_of("ahead").has("axis:2%s" % ("+" if sign > 0 else "-")), "float: its sign is kept")
+		reset_file()
+	var controls = fresh()
+	begin(controls, "ahead")
+	check(controls.capture(axis(JOY_AXIS_RIGHT_X, 0.80000048875809)), "float: 0.80000048875809 binds")
+	reset_file()
+
+# Consumers get queries and snapshots, never the live records.
+func encapsulation() -> void:
+	var controls = fresh()
+	check(not controls.has_method("action") and controls.get("actions") == null and controls.get("capturing") == null, "encapsulation: no public action records or collection")
+	check(controls.has_method("event_of"), "encapsulation: bindings are read as snapshots")
+	if controls.has_method("event_of"):
+		var before := snapshot()
+		var rows_before: Array = controls.rows()
+		var fire_key: InputEvent = controls.event_of(&"fire", 0)
+		fire_key.button_index = MOUSE_BUTTON_MIDDLE
+		var fire_pad: InputEvent = controls.event_of(&"fire", 1)
+		fire_pad.axis = JOY_AXIS_LEFT_X
+		check(snapshot() == before and controls.rows() == rows_before, "encapsulation: editing a returned snapshot changes neither InputMap nor the labels")
+		check(controls.event_of(&"fire", 0).button_index == MOUSE_BUTTON_LEFT, "encapsulation: the stored binding is unaffected by the snapshot edit")
+		var live: InputEvent = InputMap.action_get_events("fire")[0]
+		live.set("button_index", MOUSE_BUTTON_MIDDLE) if live is InputEventMouseButton else null
+		check(controls.event_of(&"fire", 0).button_index == MOUSE_BUTTON_LEFT, "encapsulation: editing InputMap's event does not alter the stored binding")
+	reset_file()
+
+func config_slot_keys() -> void:
+	var controls = fresh()
+	controls.save()
+	var cfg := ConfigFile.new()
+	cfg.load(path)
+	var ok := true
+	for id in DEFAULTS:
+		ok = ok and cfg.get_section_keys(id) == PackedStringArray(["0", "1"])
+		var first = cfg.get_value(id, "0")
+		var second = cfg.get_value(id, "1")
+		ok = ok and (first is InputEventKey or first is InputEventMouseButton) and (second is InputEventJoypadButton or second is InputEventJoypadMotion)
+	check(ok, "config: every action is saved with keyboard/mouse under \"0\" and controller under \"1\"")
 	reset_file()
