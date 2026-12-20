@@ -202,6 +202,16 @@ func test_boss() -> void:
 	check(absf(mid_angle - folded) > 0.3 and absf(vane.rotation.z - mid_angle) > 0.3, "boss vanes swing open as they unfurl")
 	check(near(float(prm(boss, "VaneL0/Mesh", "unfold")), 1.0, 0.01), "boss vanes end fully open")
 	check(boss.get_node("MandibleL").rotation.y != 0.0, "boss mandibles flex")
+	# The mandible angle is lerp(0.05, 0.45, reveal) plus a known oscillation, so it pins the reveal
+	# to a true eight seconds: a nine-second reveal would miss the expected angle at 4, 6 and 8 s.
+	for sec in [0.0, 2.0, 4.0, 6.0, 8.0, 12.0]:
+		var timed := make("boss")
+		models.animate_ship(timed, 0.0, false, 50.0)
+		models.animate_ship(timed, 0.0, false, 50.0 + sec)
+		var reveal := smoothstep(0.0, 8.0, sec)
+		var expected := lerpf(0.05, 0.45, reveal) + 0.08 * sin((50.0 + sec) * 1.1)
+		check(near(float(timed.get_node("MandibleL").rotation.y), expected, 0.002), "boss mandible follows an 8 s reveal at %.0f s" % sec)
+		timed.free()
 	var core: Node3D = boss.get_node("Core")
 	var peak := 0.0
 	var t := 109.0
@@ -262,7 +272,10 @@ func test_instances_are_isolated() -> void:
 		check(shared, kind + " instances share meshes and materials")
 		check(a != b and models.art_of(a) != models.art_of(b), kind + " instances have their own art record")
 		var before := snapshot(b)
+		var materials_before := material_state(b)
 		drive(a, 1.0, true, 0.0, 3.0)
+		check(material_state(a) == materials_before, kind + ": animating does not change shared materials")
+		check(material_state(b) == materials_before, kind + ": animating one instance leaves the shared materials untouched")
 		check(snapshot(b) == before, kind + ": animating one instance leaves another untouched")
 		var after_a := snapshot(a)
 		check(after_a != snapshot(b), kind + ": the animated instance differs from the idle one")
@@ -279,6 +292,22 @@ func test_instances_are_isolated() -> void:
 	check(float(prm(x, "Hull", "evolve")) > 0.2 and float(prm(y, "Hull", "evolve")) == 0.0, "interleaved animation keeps shader values per ship")
 	x.free()
 	y.free()
+
+
+# Shared material state: which material each mesh uses and every uniform value on it. Animation
+# must write per-instance parameters only, so none of this may change when a ship animates.
+func material_state(ship: Node3D) -> Array:
+	var out := []
+	for n in ship.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var mat := mi.get_active_material(i)
+			var row := [str(ship.get_path_to(mi)), mat.get_instance_id(), mi.material_override, mi.mesh.get_instance_id()]
+			if mat is ShaderMaterial:
+				for u in (mat as ShaderMaterial).shader.get_shader_uniform_list():
+					row.append([u.name, (mat as ShaderMaterial).get_shader_parameter(u.name)])
+			out.append(row)
+	return out
 
 
 # Everything observable that animation can change: transforms, visibility and shader instance values.
@@ -371,6 +400,22 @@ func test_cockpit_attachments_and_screen_roles() -> void:
 	check(code.find("%SCREEN_") == -1, "no shader role placeholder is left unfilled")
 	for role in Mat.ScreenRole.values():
 		check(code.find("is_role(screen_id, %d.0)" % role) != -1, "the shader draws role %d" % role)
+	# The role id is compared exactly: 0.9 would be read as status by the shader, and an unset id is no role.
+	for bad in [0.9, 1.0, -0.2, null, "radar"]:
+		var skewed := Cockpit.build()
+		(skewed.get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", bad)
+		var skew_art = Cockpit.new(skewed)
+		check("ScreenRadar" in "; ".join(skew_art.bind_errors), "a radar screen with id %s is a bind error" % str(bad))
+		skewed.free()
+	var fresh = load("res://art/models.gd").new()
+	var warm: Node3D = fresh.make_ship(Models.ShipKind.COCKPIT)
+	check(warm != null, "a sound cockpit passes the factory")
+	warm.free()
+	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", 0.9)
+	check(fresh.make_ship(Models.ShipKind.COCKPIT) == null, "the factory rejects a cockpit whose screen id does not equal its role")
+	((fresh._templates[Models.ShipKind.COCKPIT] as Node3D).get_node("ScreenRadar") as GeometryInstance3D).set_instance_shader_parameter("screen_id", null)
+	check(fresh.make_ship(Models.ShipKind.COCKPIT) == null, "the factory rejects a cockpit whose screen id is unset")
+	fresh = null
 	var dup := Cockpit.build()
 	dup.get_node("ScreenStatus").name = "ScreenDiagnostics"
 	check("ScreenStatus" in "; ".join(Cockpit.new(dup).bind_errors), "a renamed screen is a bind error")
@@ -383,8 +428,13 @@ func test_cockpit_attachments_and_screen_roles() -> void:
 	check(grown_art.bind_errors.is_empty() and grown_art.fronds.size() == 5, "a fifth cockpit frond binds")
 	grown_art.animate(1.0, true, 0.0)
 	check(visible_count(evo_pivots(grown)) == 5, "all five cockpit fronds animate")
-	var short := Cockpit.new(grown, Cockpit.default_screens(), extra.slice(0, 3))
-	check(short.bind_errors.is_empty() and short.fronds.size() == 3, "a cockpit binder for fewer fronds binds those")
+	var three: Array[ShipArt.Frond] = extra.slice(0, 3)
+	var shortened := Cockpit.build(Cockpit.default_screens(), three)
+	var short = Cockpit.new(shortened, Cockpit.default_screens(), three)
+	check(short.bind_errors.is_empty() and short.fronds.size() == 3, "a cockpit built and bound with three fronds binds them")
+	short.animate(1.0, true, 0.0)
+	check(evo_pivots(shortened).size() == 3 and visible_count(evo_pivots(shortened)) == 3, "the shortened cockpit builds and animates three fronds")
+	shortened.free()
 	var missing := Cockpit.build()
 	check(not Cockpit.new(missing, Cockpit.default_screens(), extra).bind_errors.is_empty(), "a cockpit frond the builder never made is a bind error")
 	grown.free()
