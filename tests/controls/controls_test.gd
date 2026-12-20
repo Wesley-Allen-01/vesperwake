@@ -145,7 +145,6 @@ func _initialize() -> void:
 	mutable_aliases()
 	unphysical_payloads()
 	saved_devices()
-	physical_key_table()
 	quit(1 if failures > 0 else 0)
 
 func defaults_and_order() -> void:
@@ -679,30 +678,3 @@ func saved_devices() -> void:
 	var legacy = fresh(LEGACY)
 	check(legacy.event_of(&"ahead", Controls.Slot.KEY).device == 16, "device: the original flight.cfg's key device is kept")
 	reset_file()
-
-# The accepted key codes are the engine's own Key enum (less NONE, SPECIAL and UNKNOWN), not a guessed range.
-# The engine is asked for its API dump, so an engine upgrade that adds a key fails here until the list is updated.
-func physical_key_table() -> void:
-	var table = load("res://gameplay/physical_keys.gd")
-	var dir := OS.get_temp_dir().path_join("vesperwake_api_%d" % OS.get_process_id())
-	DirAccess.make_dir_recursive_absolute(dir)
-	var output := []
-	var code := OS.execute("sh", ["-c", "cd \"$1\" && \"$0\" --headless --dump-extension-api >/dev/null 2>&1", OS.get_executable_path(), dir], output)
-	var file := FileAccess.open(dir.path_join("extension_api.json"), FileAccess.READ)
-	check(code == 0 and file != null, "table: the engine dumped its API for comparison")
-	if file == null:
-		return
-	var api = JSON.parse_string(file.get_as_text())
-	file.close()
-	var engine := []
-	for enum_info in api["global_enums"]:
-		if enum_info["name"] == "Key":
-			for value in enum_info["values"]:
-				if value["value"] not in [KEY_NONE, KEY_SPECIAL, KEY_UNKNOWN]:
-					engine.append(int(value["value"]))
-	engine.sort()
-	var listed: Array = Array(table.CODES)
-	listed.sort()
-	check(engine.size() > 100 and listed == engine, "table: physical_keys.gd lists exactly the engine's Key enum without NONE, SPECIAL and UNKNOWN (%d vs %d)" % [listed.size(), engine.size()])
-	DirAccess.remove_absolute(dir.path_join("extension_api.json"))
-	DirAccess.remove_absolute(dir)

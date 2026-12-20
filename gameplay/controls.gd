@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MenuNav = preload("res://gameplay/menu_nav.gd")
+const PhysicalKeys = preload("res://gameplay/physical_keys.gd")
 
 # Action IDs. The single spelling used by InputMap, the saved config sections, main, the smoke pilot and
 # the hints. Renaming one orphans saved remaps, because the ID is also the section name in flight.cfg.
@@ -40,8 +41,6 @@ static var save_path := SAVE_FILE   # tests point this at a temporary file so th
 const PAGE = 5
 const DEADZONE := 0.17
 const CAPTURE_THRESHOLD := 0.8     # a stick must go past this to become a binding
-const PLAIN_KEY_MAX := 255             # the last key code of the plain range (ÿ)
-const SPECIAL_KEY_SPAN := 0x200        # special keys are KEY_SPECIAL plus a small index
 const MAX_SAMPLE := 1.0001           # a stick sample past full travel is not a real reading
 const HELD_THRESHOLD := 0.4        # a stick already past this when capture began must return below it first
 # Event values are 32-bit floats, so a stick at 0.8 arrives as 0.800000011920929. The test is against the
@@ -249,12 +248,10 @@ func reset_controls(restore := true) -> void:
 # The binding an event describes, or null when its payload is not a usable input: a key with no key, a mouse
 # button or controller button or axis out of range, a stick direction that is not exactly -1 or +1, a
 # non-event. Both loading flight.cfg and capture go through this.
-# A real physical key: a plain code in the printable range (1 to 255) or a named special key just above KEY_SPECIAL,
-# with no modifier bits and a name the engine knows.
+# A key the engine can report: one of the codes in its Key enum (see physical_keys.gd). Not a range and not a
+# display name, so control characters, modifier bits and gaps in the special-key range are all refused.
 static func _is_physical_key(code: int) -> bool:
-	var plain: bool = code >= 1 and code <= PLAIN_KEY_MAX
-	var special: bool = code > KEY_SPECIAL and code < KEY_SPECIAL + SPECIAL_KEY_SPAN
-	return (plain or special) and (code & KEY_MODIFIER_MASK) == 0 and not OS.get_keycode_string(code).contains("Unknown")
+	return PhysicalKeys.CODES.has(code)
 
 static func _binding_of(event) -> Binding:
 	if event is InputEventKey:
