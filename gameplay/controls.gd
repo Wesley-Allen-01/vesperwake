@@ -245,14 +245,14 @@ func reset_controls(restore := true) -> void:
 	if restore:
 		save()
 
-# The binding an event describes, or null when its payload is not a usable input: a key with no key, a mouse
-# button or controller button or axis out of range, a stick direction that is not exactly -1 or +1, a
-# non-event. Both loading flight.cfg and capture go through this.
 # A key the engine can report: one of the codes in its Key enum (see physical_keys.gd). Not a range and not a
 # display name, so control characters, modifier bits and gaps in the special-key range are all refused.
 static func _is_physical_key(code: int) -> bool:
 	return PhysicalKeys.CODES.has(code)
 
+# The binding an event describes, or null when its payload is not a usable input: a key with no key, a mouse
+# button or controller button or axis out of range, a stick direction that is not exactly -1 or +1, a
+# non-event. Both loading flight.cfg and capture go through this.
 static func _binding_of(event) -> Binding:
 	if event is InputEventKey:
 		return Binding.key(event.physical_keycode) if _is_physical_key(event.physical_keycode) else null

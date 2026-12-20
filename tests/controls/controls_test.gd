@@ -631,12 +631,26 @@ func unphysical_payloads() -> void:
 		var pressed := key(0)
 		pressed.physical_keycode = bad_codes[name]
 		check(not controls.capture(pressed) and controls.is_capturing(), "physical: capturing a key code of %s is ignored and capture stays open" % name)
-	var good_codes := [KEY_A, KEY_SHIFT, KEY_F12, KEY_KP_5, KEY_KP_ENTER, KEY_TAB, KEY_SPACE, KEY_ESCAPE + 1, KEY_BACKSLASH, KEY_SECTION, KEY_LAUNCHF, KEY_KP_9, KEY_UP, KEY_VOLUMEDOWN]
+	var good_codes := [KEY_A, KEY_SHIFT, KEY_F12, KEY_KP_5, KEY_KP_ENTER, KEY_TAB, KEY_SPACE, KEY_1, KEY_ESCAPE + 1, KEY_BACKSLASH, KEY_SECTION, KEY_LAUNCHF, KEY_KP_9, KEY_UP, KEY_VOLUMEDOWN]
 	for code in good_codes:
 		var event := InputEventKey.new()
 		event.physical_keycode = code
 		var controls = with_saved("drift", 0, event)
 		check(map_of("drift").has("key:%d" % code) and not controls.label_for(event).contains("Unknown"), "physical: a legitimate key code %d loads and has a name" % code)
+	# Every key the engine lists binds on capture, is saved, and comes back after a reload. Escape cancels capture.
+	var Keys := preload("res://gameplay/physical_keys.gd")
+	var failed := []
+	for code in Keys.CODES:
+		if code == KEY_ESCAPE: continue
+		reset_file()
+		var capturer = fresh()
+		begin(capturer, "drift")
+		var bound: bool = capturer.capture(key(code))
+		var reloaded = fresh()
+		if not (bound and map_of("drift").has("key:%d" % code) and reloaded.event_of(&"drift", Controls.Slot.KEY).physical_keycode == code):
+			failed.append(code)
+	check(failed.is_empty(), "physical: every engine key (%d) binds, saves and reloads %s" % [Keys.CODES.size() - 1, failed])
+	reset_file()
 	# Axis samples: nonfinite or outside what a stick reports.
 	var bad_samples := {"inf": INF, "-inf": -INF, "nan": NAN, "2.0": 2.0, "-5.0": -5.0}
 	for name in bad_samples:
