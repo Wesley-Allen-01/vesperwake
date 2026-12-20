@@ -312,17 +312,16 @@ func new_ships(kind: Models.ShipKind, count: int) -> Array[Node3D]:
 	return ships
 
 # Stops a game that could not build its ships: no frame or input callback runs, and the nodes
-# created with the script's fields, which were never attached, are freed.
+# its field initializers created, which were never attached, are freed.
 func abandon_startup() -> void:
 	set_process(false)
 	set_physics_process(false)
 	set_process_input(false)
 	set_process_unhandled_input(false)
-	for info in get_script().get_script_property_list():
-		var value = get(info.name)
-		if value is Node and value != self and is_instance_valid(value) and value.get_parent() == null:
-			value.free()
-			set(info.name, null)
+	# Exactly the nodes this script creates in its field initializers.
+	for owned in [fx, speed_blur, camera, pilot, beacon, beacon_ring, beacon_beam]:
+		if is_instance_valid(owned) and owned.get_parent() == null:
+			owned.free()
 
 # The exterior ship and the cockpit, or an empty array if either cannot be built.
 func new_ships_for_views() -> Array[Node3D]:

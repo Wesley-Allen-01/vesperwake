@@ -402,10 +402,11 @@ void fragment() {
 static func _shader(key: String, code: String) -> Shader:
 	if _shaders.has(key):
 		return _shaders[key]
-	var sh := Shader.new()
-	sh.code = code.replace("%NOISE%", NOISE)
+	var source := code.replace("%NOISE%", NOISE)
 	for role in ScreenRole:
-		sh.code = sh.code.replace("%SCREEN_" + role + "%", "%d.0" % ScreenRole[role])
+		source = source.replace("%SCREEN_" + role + "%", "%d.0" % ScreenRole[role])
+	var sh := Shader.new()
+	sh.code = source
 	_shaders[key] = sh
 	return sh
 
