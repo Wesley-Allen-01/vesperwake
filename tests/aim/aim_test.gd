@@ -49,7 +49,7 @@ func run() -> void:
 	check(game.mode == "flight", "launch reaches flight")
 	step(2.0)
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	game.action_pressed("target")
 	check(game.hud_data().locked, "target lock is on")
 

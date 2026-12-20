@@ -1,10 +1,11 @@
-"""Bakes VESPERWAKE's adaptive score stems. All stems share 128 BPM; 8-bar stems = 15.000 s, pads/air = 30 s."""
+"""Bakes VESPERWAKE's adaptive score stems. Tempo and output filenames come from the shared bank manifest."""
 import numpy as np, os, sys
 from dsp import *
+from bank import BANK, OUTPUT
 
-BPM = 128; BEAT = 60 / BPM; BAR = BEAT * 4; STEP = BEAT / 4
+BPM = BANK["bpm"]; BEAT = 60 / BPM; BAR = BEAT * 4; STEP = BEAT / 4
 N8 = int(round(8 * BAR * SR)); N16 = N8 * 2
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bank')
+OUT = OUTPUT
 
 # D minor world: Dm9 | Bbmaj9 | Gm7 | A7(b9-ish) ; two bars each
 CH = [[50, 53, 57, 60, 64], [46, 50, 53, 57, 60], [43, 50, 53, 58, 62], [45, 52, 55, 61, 64]]
@@ -19,7 +20,7 @@ def pump(N, depth=0.55):
 def save(name, buf, rms=-20.0, q=5, mono=False):
     b = finalize_stem(buf if not mono else buf[:, :1], rms)
     if mono: b = b[:, 0]
-    to_ogg(b, os.path.join(OUT, name + '.ogg'), q)
+    to_ogg(b, os.path.join(OUT, BANK["stems"][name]), q)
     print('  stem', name, len(b) / SR, 's')
 
 # ------------------------------------------------------------ voices
@@ -115,11 +116,12 @@ def stem_pad():
 def stem_air():
     buf = np.zeros((N16, 2)); IR = make_ir(6.0, 5)
     t = tt(N16)
+    duration = len(t) / SR
     for c in range(2):
         x = noise(N16)
-        cut = 500 * 2 ** (2.2 + 1.5 * np.sin(PI2 * (1 / 30 * (1 + c)) * t + c)) 
+        cut = 500 * 2 ** (2.2 + 1.5 * np.sin(PI2 * (1 / duration * (1 + c)) * t + c))
         w = lp_sweep(hp(x, 180), np.clip(cut, 300, 7000), 6)
-        buf[:, c] = w * (0.55 + 0.45 * np.sin(PI2 * (2 / 30) * t + c * 1.7))
+        buf[:, c] = w * (0.55 + 0.45 * np.sin(PI2 * (2 / duration) * t + c * 1.7))
     # cosmic whale glides
     for k, (st, f0, f1, pan) in enumerate([(2.0, 220, 165, -0.6), (13.0, 330, 392, 0.5), (22.0, 147, 110, 0.0)]):
         n = int(7 * SR); tl = tt(n); f = f0 + (f1 - f0) * smooth(tl / 7)
@@ -341,20 +343,25 @@ def stinger(kind):
     buf = widen(reverb(buf, IR, 0.9), 1.4)
     buf = finalize_stem(buf, -19)
     fade = np.minimum(1, (L - tt(n)) / 1.0)[:, None] if False else 1
-    to_ogg(buf, os.path.join(OUT, kind + '.ogg'), 5)
+    to_ogg(buf, os.path.join(OUT, BANK["stingers"][kind]), 5)
     print('  stinger', kind)
 
 import math
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     only = sys.argv[1:]
-    jobs = [('pad', stem_pad, -21), ('air', stem_air, -24), ('bells', stem_bells, -22), ('pulse', stem_pulse, -22),
-            ('drums', stem_drums, -19), ('bass', stem_bass, -19), ('arp', stem_arp, -22), ('strings', stem_strings, -22),
-            ('brass', stem_brass, -21), ('boss_drone', stem_boss_drone, -20), ('boss_choir', stem_boss_choir, -22),
-            ('boss_drums', stem_boss_drums, -19)]
-    for name, fn, rms in jobs:
-        if only and name not in only: continue
-        buf = fn()
-        save(name, buf, rms, 5, mono=(name == 'bass'))
-    for k in ('victory', 'defeat'):
-        if not only or k in only: stinger(k)
+    jobs = {
+        "pad": (stem_pad, -21), "air": (stem_air, -24), "bells": (stem_bells, -22),
+        "pulse": (stem_pulse, -22), "drums": (stem_drums, -19), "bass": (stem_bass, -19),
+        "arp": (stem_arp, -22), "strings": (stem_strings, -22), "brass": (stem_brass, -21),
+        "boss_drone": (stem_boss_drone, -20), "boss_choir": (stem_boss_choir, -22),
+        "boss_drums": (stem_boss_drums, -19),
+    }
+    for name in BANK["stems"]:
+        if only and name not in only:
+            continue
+        synth, rms = jobs[name]
+        save(name, synth(), rms, 5, mono=(name == "bass"))
+    for name in BANK["stingers"]:
+        if not only or name in only:
+            stinger(name)

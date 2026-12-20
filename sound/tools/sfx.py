@@ -1,7 +1,9 @@
 """Bakes layered sci-fi SFX (mono, spatialised in-engine by AudioStreamPlayer3D)."""
 import numpy as np, os
+from itertools import zip_longest
 from dsp import *
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bank')
+from bank import BANK, OUTPUT
+OUT = OUTPUT
 def pad_to(x, n): return np.pad(x, (0, max(0, n - len(x))))[:n]
 def fin(x, peak=0.89, fade=0.012):
     x = x - x.mean(); x = np.tanh(x / (np.abs(x).max() + 1e-9) * 1.25) / np.tanh(1.25)
@@ -145,10 +147,20 @@ def ui():
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    items = {}
-    for v in range(3): items[f'shot_{v}'] = shot(v); items[f'enemy_shot_{v}'] = enemy_shot(v); items[f'hit_{v}'] = hit(v); items[f'kill_{v}'] = kill(v)
-    for v in range(2): items[f'damage_{v}'] = damage(v)
-    items.update(boost=boost(), evolve=evolve(), boss=boss(), launch=launch(), ui=ui())
-    for k, x in items.items():
-        to_wav(x, os.path.join(OUT, f'sfx_{k}.wav'))
-    print(len(items), 'sfx', sum(len(x) for x in items.values()) * 2 // 1024, 'KB')
+    # Preserve the original shared noise RNG's draw order while taking filenames
+    # and the number of variants from the manifest.
+    files = BANK["cues"]
+    def bake(filename, samples):
+        to_wav(samples, os.path.join(OUT, filename))
+
+    voices = {"shot": shot, "enemy_shot": enemy_shot, "hit": hit, "kill": kill}
+    for variant, row in enumerate(zip_longest(*(files[cue] for cue in voices))):
+        for synth, filename in zip(voices.values(), row):
+            if filename is not None:
+                bake(filename, synth(variant))
+    for variant, filename in enumerate(files["damage"]):
+        bake(filename, damage(variant))
+    for cue, synth in {"boost": boost, "evolve": evolve, "boss": boss, "launch": launch, "ui": ui}.items():
+        for filename in files[cue]:
+            bake(filename, synth())
+    print(sum(map(len, files.values())), "sfx")

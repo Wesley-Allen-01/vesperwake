@@ -1,7 +1,9 @@
 extends Node3D
 # Headless-friendly audio test: captures Master (pre- and post-limiter) per phase and reports stats.
-var score
-var cat: Dictionary
+const Score = preload("res://sound/score.gd")
+const Catalog = preload("res://sound/score_catalog.gd")
+
+var score: Score
 var cap_post: AudioEffectCapture
 var cap_pre: AudioEffectCapture
 var out := {"failures": [], "phases": {}, "loops": {}}
@@ -12,8 +14,6 @@ func fail(msg: String) -> void:
 
 func _ready() -> void:
 	var cam := Camera3D.new(); add_child(cam)
-	var Score = load("res://sound/score.gd")
-	cat = Score.catalog()
 	score = Score.new(); add_child(score)
 	# capture taps: pre-limiter at index 0, post-limiter at end
 	AudioServer.add_bus_effect(0, AudioEffectCapture.new())
@@ -70,15 +70,28 @@ func record(secs: float, post: Array, pre: Array) -> void:
 		t += get_process_delta_time()
 		drain(cap_post, post); drain(cap_pre, pre)
 
-func phase(name: String, secs: float, fx_script: Array = []) -> void:
-	score.set_phase(name)
+func phase(id: Catalog.Phase, secs: float, fx_script: Array = []) -> void:
+	score.set_phase(id)
+	var name: String = Catalog.Phase.find_key(id).to_lower()
+	var positions: Dictionary[Catalog.StemId, float] = {}
+	var observe_for := secs
 	var post := []; var pre := []
 	var t0 := Time.get_ticks_msec()
 	var fx_i := 0
 	var t := 0.0
-	while t < secs:
+	while t < observe_for:
 		await get_tree().process_frame
 		t += get_process_delta_time()
+		for stem in score.stem_ids():
+			var state := score.stem_state(stem)
+			if not state["active"] or not state["playing"]:
+				continue
+			if not positions.has(stem) and not out["loops"].has(stem_name(stem)):
+				observe_for = maxf(observe_for, t + float(state["length"]) + 0.5)
+			var position: float = state["position"]
+			if positions.has(stem) and position < positions[stem] - 0.3:
+				out["loops"][stem_name(stem)] = {"wrapped": true, "still_playing": true}
+			positions[stem] = position
 		while fx_i < fx_script.size() and fx_script[fx_i][0] <= t:
 			score.play_fx(fx_script[fx_i][1], fx_script[fx_i][2]); fx_i += 1
 		drain(cap_post, post); drain(cap_pre, pre)
@@ -87,31 +100,30 @@ func phase(name: String, secs: float, fx_script: Array = []) -> void:
 
 # Characterize live transitions and routing through the same calls gameplay makes.
 func check_live_mix() -> void:
-	var pad: AudioStreamPlayer = score.stem_player("pad")
-	var drums: AudioStreamPlayer = score.stem_player("drums")
-	var beat := 60.0 / 128.0
-	await wait_past_beat(pad, beat)
-	score.set_phase("combat")
-	if drums.playing: fail("combat started before the next beat")
+	var beat := score.beat_seconds()
+	score.set_phase(Catalog.Phase.FLIGHT)
+	await wait_past_beat(beat)
+	score.set_phase(Catalog.Phase.COMBAT)
+	if score.playing_phase != Catalog.Phase.FLIGHT or score.requested_phase != Catalog.Phase.COMBAT:
+		fail("combat started before the next beat")
 	var deadline := Time.get_ticks_msec() + 1000
-	while not drums.playing and Time.get_ticks_msec() < deadline:
+	while score.playing_phase != Catalog.Phase.COMBAT and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	var offset := fposmod(pad.get_playback_position() + AudioServer.get_time_since_last_mix(), beat)
-	if not drums.playing or minf(offset, beat - offset) > 0.08:
+	var offset := fposmod(clock_position() + AudioServer.get_time_since_last_mix(), beat)
+	if score.playing_phase != Catalog.Phase.COMBAT or minf(offset, beat - offset) > 0.08:
 		fail("combat did not start on the next beat")
 
-	var boss_drums: AudioStreamPlayer = score.stem_player("boss_drums")
-	await wait_past_beat(pad, beat)
-	score.set_phase("boss")
-	score.set_phase("flight")
+	await wait_past_beat(beat)
+	score.set_phase(Catalog.Phase.BOSS)
+	score.set_phase(Catalog.Phase.FLIGHT)
 	var post := []
 	var pre := []
 	await record(beat + 0.1, post, pre)
-	if boss_drums.playing: fail("immediate flight phase did not cancel queued boss")
+	if score.playing_phase != Catalog.Phase.FLIGHT or score.stem_state(Catalog.StemId.BOSS_DRUMS)["playing"]: fail("immediate flight phase did not cancel queued boss")
 
 	var bus := AudioServer.get_bus_index("Music")
 	var baseline := AudioServer.get_bus_volume_db(bus)
-	score.play_fx("evolve", Vector3(0, 0, -10))
+	score.play_fx(Catalog.Cue.EVOLVE, Vector3(0, 0, -10))
 	await record(0.08, post, pre)
 	if AudioServer.get_bus_volume_db(bus) >= baseline - 1.0: fail("evolve did not duck music")
 	await record(0.5, post, pre)
@@ -123,7 +135,7 @@ func check_live_mix() -> void:
 	for side in [-1.0, 1.0]:
 		cap_pre.clear_buffer()
 		pre.clear()
-		score.play_fx("shot", Vector3(side * 8.0, 0, -6))
+		score.play_fx(Catalog.Cue.SHOT, Vector3(side * 8.0, 0, -6))
 		await record(0.25, post, pre)
 		var energy := Vector2.ZERO
 		for f: Vector2 in pre:
@@ -131,12 +143,30 @@ func check_live_mix() -> void:
 		if side * (energy.y - energy.x) <= 0.1:
 			fail("spatial shot did not pan toward %s" % side)
 		await record(0.6, post, pre)
+	# UI stays centered even when gameplay supplies a world position.
+	cap_pre.clear_buffer()
+	pre.clear()
+	score.play_fx(Catalog.Cue.UI, Vector3(8, 0, -6))
+	await record(0.25, post, pre)
+	var ui_energy := 0.0
+	var stereo_difference := 0.0
+	for frame: Vector2 in pre:
+		ui_energy += frame.length_squared()
+		stereo_difference += pow(frame.x - frame.y, 2.0)
+	if ui_energy <= 0.1 or stereo_difference > ui_energy * 0.01:
+		fail("UI cue was silent or panned with its world position")
 	AudioServer.set_bus_mute(bus, false)
 
-func wait_past_beat(pad: AudioStreamPlayer, beat: float) -> void:
+func clock_position() -> float:
+	return score.stem_state(Catalog.CLOCK_STEM)["position"]
+
+func stem_name(id: Catalog.StemId) -> String:
+	return Catalog.StemId.find_key(id).to_lower()
+
+func wait_past_beat(beat: float) -> void:
 	var deadline := Time.get_ticks_msec() + 1000
 	while Time.get_ticks_msec() < deadline:
-		var offset := fposmod(pad.get_playback_position() + AudioServer.get_time_since_last_mix(), beat)
+		var offset := fposmod(clock_position() + AudioServer.get_time_since_last_mix(), beat)
 		if offset > beat * 0.2 and offset < beat * 0.5:
 			return
 		await get_tree().process_frame
@@ -150,11 +180,9 @@ func run() -> void:
 	out["music_ready"] = score.is_ready()
 	out["load_ms"] = Time.get_ticks_msec() - t0
 	out["streams_loaded"] = score.loaded_count()
-	out["streams_expected"] = cat["paths"].size()
-	var missing := []
-	for k in cat["paths"]:
-		if not score._streams.has(k): missing.append(k)
-	out["missing"] = missing
+	out["streams_expected"] = score.bank_files().size()
+	out["missing"] = score.load_failures().keys()
+	out["beat_seconds"] = score.beat_seconds()
 	out["load_failures"] = score.load_failures()
 	out["limiter_on_master"] = master_limiter() != null
 	if not score.is_ready():
@@ -163,9 +191,9 @@ func run() -> void:
 		finish()
 		return
 	var info := {}
-	for s in cat["stems"]:
-		var st = score._streams.get(s)
-		if st: info[s] = {"loop": st.loop, "len": snappedf(st.get_length(), 0.01)}
+	for id in score.stem_ids():
+		var state := score.stem_state(id)
+		info[stem_name(id)] = {"loop": state["loop"], "len": snappedf(state["length"], 0.01)}
 	out["stems"] = info
 	# discard startup audio
 	var junk := []; drain(cap_post, junk); drain(cap_pre, junk)
@@ -173,48 +201,32 @@ func run() -> void:
 	await check_live_mix()
 
 	var P := Vector3(0, 0, -20)
-	await phase("menu", 8.0, [[1.0, "ui", Vector3.ZERO], [3.0, "ui", Vector3.ZERO]])
-	var fl := [[1.0, "launch", P], [4.0, "boost", P], [7.0, "shot", P]]
-	await phase("flight", 10.0, fl)
+	await phase(Catalog.Phase.MENU, 8.0, [[1.0, Catalog.Cue.UI, Vector3.ZERO], [3.0, Catalog.Cue.UI, Vector3.ZERO]])
+	var fl := [[1.0, Catalog.Cue.LAUNCH, P], [4.0, Catalog.Cue.BOOST, P], [7.0, Catalog.Cue.SHOT, P]]
+	await phase(Catalog.Phase.FLIGHT, 10.0, fl)
 	# dense combat: heavy simultaneous FX
 	var cb := []
 	for i in 60:
 		var tt := 0.5 + i * 0.12
 		var ps := Vector3(randf_range(-30,30), randf_range(-10,10), randf_range(-60,-5))
-		cb.append([tt, "shot", Vector3(0,0,-3)]); cb.append([tt, "enemy_shot", ps]); cb.append([tt+0.03, "hit", ps])
-		if i % 3 == 0: cb.append([tt+0.05, "kill", ps])
-		if i % 20 == 5: cb.append([tt, "damage", Vector3(0,0,-1)])
-	cb.append([3.0, "evolve", Vector3.ZERO]); cb.append([6.0, "boost", Vector3.ZERO])
+		cb.append([tt, Catalog.Cue.SHOT, Vector3(0,0,-3)]); cb.append([tt, Catalog.Cue.ENEMY_SHOT, ps]); cb.append([tt+0.03, Catalog.Cue.HIT, ps])
+		if i % 3 == 0: cb.append([tt+0.05, Catalog.Cue.KILL, ps])
+		if i % 20 == 5: cb.append([tt, Catalog.Cue.DAMAGE, Vector3(0,0,-1)])
+	cb.append([3.0, Catalog.Cue.EVOLVE, Vector3.ZERO]); cb.append([6.0, Catalog.Cue.BOOST, Vector3.ZERO])
 	cb.sort_custom(func(a, b): return a[0] < b[0])
-	await phase("combat", 10.0, cb)
+	await phase(Catalog.Phase.COMBAT, 10.0, cb)
 	var bs := []
 	for i in 40:
 		var tt := 1.0 + i * 0.2
 		var ps := Vector3(randf_range(-40,40), randf_range(-15,15), randf_range(-120,-10))
-		bs.append([tt, "shot", Vector3(0,0,-3)]); bs.append([tt, "hit", ps]); bs.append([tt+0.05, "kill", ps])
-	bs.append([0.2, "boss", Vector3(0,0,-150)]); bs.append([4.0, "damage", Vector3(0,0,-1)]); bs.append([6.0, "evolve", Vector3.ZERO]); bs.append([8.0, "boss", Vector3(0,0,-150)])
+		bs.append([tt, Catalog.Cue.SHOT, Vector3(0,0,-3)]); bs.append([tt, Catalog.Cue.HIT, ps]); bs.append([tt+0.05, Catalog.Cue.KILL, ps])
+	bs.append([0.2, Catalog.Cue.BOSS, Vector3(0,0,-150)]); bs.append([4.0, Catalog.Cue.DAMAGE, Vector3(0,0,-1)]); bs.append([6.0, Catalog.Cue.EVOLVE, Vector3.ZERO]); bs.append([8.0, Catalog.Cue.BOSS, Vector3(0,0,-150)])
 	bs.sort_custom(func(a, b): return a[0] < b[0])
-	await phase("boss", 12.0, bs)
-	await phase("victory", 8.0)
-	await phase("defeat", 6.0)
+	await phase(Catalog.Phase.BOSS, 12.0, bs)
+	await phase(Catalog.Phase.VICTORY, 8.0)
+	await phase(Catalog.Phase.DEFEAT, 6.0)
 
-	# loop test: each stem seeked 0.6 s before end, captured via solo on a temp bus is overkill;
-	# instead verify wrap by playback position going backwards while playing.
-	score.set_phase("menu")
-	for s in cat["stems"]:
-		var p: AudioStreamPlayer = score.stem_player(s)
-		p.volume_db = -20.0; p.bus = "Music"
-		p.stop(); p.play(maxf(p.stream.get_length() - 0.6, 0.0))
-		var wrapped := false; var last := p.get_playback_position(); var tt := 0.0
-		while tt < 2.0:
-			await get_tree().process_frame
-			tt += get_process_delta_time()
-			var pos := p.get_playback_position()
-			if p.playing and pos < last - 0.3: wrapped = true
-			last = pos
-		out["loops"][s] = {"wrapped": wrapped, "still_playing": p.playing}
-		p.stop()
-	score.play_fx("boss", Vector3(0, 0, -10))
+	score.play_fx(Catalog.Cue.BOSS, Vector3(0, 0, -10))
 	score.shutdown()
 	var shutdown_post := []
 	var shutdown_pre := []
@@ -235,7 +247,8 @@ func check_results() -> void:
 		return
 	if out["streams_loaded"] != out["streams_expected"]:
 		fail("loaded %d of %d expected streams" % [out["streams_loaded"], out["streams_expected"]])
-	for s in cat["stems"]:
+	for id in score.stem_ids():
+		var s := stem_name(id)
 		var l: Dictionary = out["loops"].get(s, {})
 		if not l.get("wrapped", false): fail("stem '%s' did not wrap" % s)
 		if not l.get("still_playing", false): fail("stem '%s' stopped after wrapping" % s)

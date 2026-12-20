@@ -101,16 +101,17 @@ func checkpoints() -> void:
 	pilot.capture_dir = "/unused"
 	pilot.on_core_opened({})
 	check(pilot.core_open and pilot.gates.exposed and pilot.pending == "exposed", "first core opening is captured")
-	pilot.pending = ""
+	pilot.wait = 0
 	pilot.on_core_closed({})
 	check(not pilot.core_open, "core close is seen")
 	pilot.on_core_opened({})
-	check(pilot.core_open and pilot.pending == "", "a second opening does not repeat the capture")
+	check(pilot.core_open and pilot.wait == 0, "a second opening does not repeat the capture")
 	pilot.go(Smoke.Stage.REPLAY)
 	check(not pilot.gates.exposed and not pilot.core_open, "replay clears the one-shot checkpoints")
 	pilot = fresh()
 	pilot.capture_dir = "/unused"
-	pilot.sampling = "boss"
+	pilot.benchmark = true
+	pilot.sample("boss")
 	pilot.hold("late", 0.5)
 	check(pilot.wait == 0 and pilot.queued.size() == 1, "a capture requested during a benchmark window waits for it")
 
@@ -143,7 +144,7 @@ func styles() -> void:
 	pilot.drive()
 	check(not pressed_controls().is_empty(), "NAV steers toward the beacon")
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	pilot.profile = Smoke.Profile.LAZY
 	pilot.style = Smoke.Style.FIGHT
 	pilot.drive()
