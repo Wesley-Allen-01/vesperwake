@@ -962,7 +962,7 @@ func fighter_shot(foe: Fighter) -> void:
 	var node := foe.node
 	var dir: Vector3 = node.position.direction_to(foe.point)
 	if wave == 2 and foe.index == Fighter.FAN_SLOT:
-		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
+		var side := Foe.fan_side(dir)
 		for i in range(-1, 2):
 			add_bolt(node.position, (dir + side * 0.055 * i).normalized(), true, 0.12, Fighter.BOLT_SPEED)
 	else:

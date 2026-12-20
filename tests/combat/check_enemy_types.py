@@ -76,9 +76,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="vesperwake-types-") as directory:
         project = Path(directory)
         (project / "project.godot").write_text(PROJECT)
-        (project / "gameplay").mkdir()
-        for source in [ROOT / "main.gd", *(ROOT / "gameplay").glob("*.gd")]:
-            shutil.copyfile(source, project / source.relative_to(ROOT))
+        # Preloads can cross directories, including transitive art and audio dependencies.
+        scripts = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "*.gd"], cwd=ROOT, text=True,
+        )
+        for path in scripts.rstrip("\0").split("\0"):
+            (project / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, project / path)
         # The pilot also accepts a fake game in its own tests. Bind its real host
         # here so chained reads like game.current_boss().hp have a known type.
         pilot = project / "gameplay/smoke.gd"

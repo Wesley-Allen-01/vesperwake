@@ -1,5 +1,7 @@
 extends "res://gameplay/foe.gd"
 
+const Foe = preload("res://gameplay/foe.gd")
+
 enum State { ENTER, RECOVER, TELEGRAPH, EXPOSED, STAGGER, DYING }
 const LOCK_TIME := 0.4
 
@@ -66,7 +68,7 @@ class Fan extends Attack:
 		super(seconds, 125.0, "Shard fan. Strafe clear!", 1.0, 0.12, 1.0)
 
 	func directions(_origin: Vector3, dir: Vector3, _pilot: Node3D, _rng: RandomNumberGenerator) -> Array[Vector3]:
-		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
+		var side := Foe.fan_side(dir)
 		var shots: Array[Vector3] = []
 		for i in range(-2, 3):
 			shots.append((dir + side * 0.05 * i).normalized())

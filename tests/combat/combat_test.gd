@@ -31,6 +31,12 @@ func _process(_delta: float) -> bool:
 	evasion()
 	stage_validation()
 	boss()
+	# Run the same mission assertions with an extra plate of a different size.
+	var original := Boss.stages
+	Boss.stages = original.duplicate()
+	Boss.stages.append(Boss.Stage.new(330, 6.0, [Boss.Fan.new(1.1)]))
+	boss()
+	Boss.stages = original
 	game.free()
 	quit(1 if failures > 0 else 0)
 	return false
@@ -154,6 +160,14 @@ const CURTAIN := "Spore curtain. Slip through the gap!"
 const FAN := "Shard fan. Strafe clear!"
 
 func stage_validation() -> void:
+	var output := []
+	var exit_code := OS.execute(OS.get_executable_path(), [
+		"--headless", "--path", ProjectSettings.globalize_path("res://"),
+		"--quit-after", "3", "--script", "res://tests/combat/invalid_stage.gd",
+	], output, true)
+	var log := "".join(output)
+	check(exit_code == 1 and log.contains("Incomplete boss stage or attack definition")
+		and not log.contains("SCRIPT ERROR"), "invalid stages stop game startup with exit code 1")
 	var valid := Boss.Stage.new(700, 7.5, [Boss.Lance.new(1.35)])
 	check(Boss.valid_stages([valid]), "a complete stage is accepted")
 	var no_lanes := Boss.Curtain.new(1.6, 85, Boss.Curtain.LANES)
@@ -272,7 +286,8 @@ func attack(warning: String, charge: float, speed: float, recovery: float, gap :
 				ticks(1)
 		recovery -= 30 * DT
 	var shots: Array = game.bolts.slice(before)
-	check(shots.size() == (9 - gap if gap else (5 if warning == FAN else 3)), "pattern count")
+	var lane_count := Boss.Curtain.LANES
+	check(shots.size() == (lane_count - gap if gap else (5 if warning == FAN else 3)), "pattern count")
 	var lanes := []
 	var correct := true
 	for i in shots.size():
@@ -292,16 +307,18 @@ func attack(warning: String, charge: float, speed: float, recovery: float, gap :
 				scale = 1.15
 				damage = 0.13
 				var right := Vector3.RIGHT.slide(dir).normalized()
-				var lane := roundi(bolt.v.dot(right) / bolt.v.dot(dir) * origin.length() / 14.0)
+				var left_edge := -7.0 * (lane_count - 1)
+				var offset: float = bolt.v.dot(right) / bolt.v.dot(dir) * origin.length()
+				var lane := roundi((offset - left_edge) / 14.0)
 				lanes.append(lane)
-				expected = origin.direction_to(right * lane * 14.0)
+				expected = origin.direction_to(right * (left_edge + lane * 14.0))
 		correct = correct and bolt.hostile and bolt.v.distance_to(expected * speed) < 0.01 \
 			and is_equal_approx(bolt.damage, damage) and is_equal_approx(bolt.node.scale.x, 0.55 * scale)
 	check(correct, "bolt paths, speed, damage and scale")
 	if gap:
 		var valid_gap := false
-		for start in range(-4, 6 - gap):
-			if lanes == range(-4, start) + range(start + gap, 5):
+		for start in range(lane_count - gap + 1):
+			if lanes == range(start) + range(start + gap, lane_count):
 				valid_gap = true
 		check(valid_gap, "curtain has one contiguous %d-lane gap" % gap)
 	wait_attack(recovery)

@@ -20,5 +20,8 @@ func _init(ship: Node3D, formation: Basis, health: float, hit_radius: float) -> 
 	max_hp = health
 	radius = hit_radius
 
+static func fan_side(dir: Vector3) -> Vector3:
+	return dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
+
 @abstract func formation_offset(dt: float) -> Vector3
 @abstract func aim_locked() -> bool
