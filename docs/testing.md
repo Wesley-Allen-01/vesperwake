@@ -6,6 +6,8 @@ Everything here is free, runs headless on the Mac and fails with a nonzero exit 
 
 Every PR and every push to `main` runs `scripts/test` on GitHub's Linux runners (`.github/workflows/test.yml`), with the official Godot 4.8 Linux build passed in through `GODOT_BIN`. A second check, `pr-hygiene`, validates the PR body: a `Closes #n` outside comments and a `## Review` section naming the reviewer with `Verdict: pass` (see `.github/pull_request_template.md`). It checks the declaration, not the review itself. Once the `main` ruleset from #32 is enabled, `main` accepts only PRs whose two checks pass on a branch that is up to date with `main`. The `--audio` fixture, performance and visuals are not covered by CI; check them on the Mac. See `docs/adr/0002-linux-ci.md`.
 
+Both workflows install from `requirements-ci.txt` with hash checking. To reproduce that environment on the target Mac, use a fresh Python 3.12 virtual environment and run `python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt`. When updating a pin, verify the wheel hashes against PyPI for Linux x86_64 and macOS arm64.
+
 ## Prerequisites
 
 - Godot 4.8 at `.tools/Godot.app` (see the README toolchain section). `scripts/godot` stops with an install message when it is missing.
