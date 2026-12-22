@@ -1,19 +1,55 @@
-extends RefCounted
+extends "res://art/ships/ship_art.gd"
 ## VESPERWAKE cockpit, built in camera space (eye at origin, looking -Z).
 ## Parent to the camera at identity; designed for near ~0.05 and vertical FOV ~75.
 ## The canopy bow and slim struts frame the periphery; the glare shield and
 ## three MFDs sit in the bottom ~20% of the frame so the centre stays clear.
 const Kit = preload("res://art/ships/mesh_kit.gd")
 const Mat = preload("res://art/ships/materials.gd")
+const ShipArt = preload("res://art/ships/ship_art.gd")
 
 const DASH_C := Vector2(-0.43, -0.86) # (y, z)
 const DASH_H := Vector2(0.11, 0.21) # half sizes (y, z)
-const SCREENS := [
-	# position, yaw, id
-	[Vector3(0.0, -0.385, -0.60), 0.0, 0.0],
-	[Vector3(-0.27, -0.394, -0.594), 0.4, 1.0],
-	[Vector3(0.27, -0.394, -0.594), -0.4, 2.0],
-]
+
+
+## One instrument screen: which content it shows, and where it sits in the dash.
+class ScreenSpec:
+	var role: Mat.ScreenRole
+	var position: Vector3
+	var yaw: float
+
+	func _init(screen_role: Mat.ScreenRole, pos: Vector3, yaw_angle: float) -> void:
+		role = screen_role
+		position = pos
+		yaw = yaw_angle
+
+	# The node name follows the role, never the position in the list.
+	func node_name() -> String:
+		return "Screen" + String(Mat.ScreenRole.find_key(role)).capitalize()
+
+	func transform() -> Transform3D:
+		return Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -0.567), position)
+
+
+static func default_screens() -> Array[ScreenSpec]:
+	var out: Array[ScreenSpec] = []
+	out.append(ScreenSpec.new(Mat.ScreenRole.RADAR, Vector3(0.0, -0.385, -0.60), 0.0))
+	out.append(ScreenSpec.new(Mat.ScreenRole.STATUS, Vector3(-0.27, -0.394, -0.594), 0.4))
+	out.append(ScreenSpec.new(Mat.ScreenRole.COMMS, Vector3(0.27, -0.394, -0.594), -0.4))
+	return out
+
+
+# Alien growth that creeps along the frame once evolved, in the order it opens.
+static func default_fronds() -> Array[ShipArt.Frond]:
+	var out: Array[ShipArt.Frond] = []
+	var rows := [
+		[Vector3(-1.05, -0.05, -0.9), Vector3(0.35, 0.9, 0.15)],
+		[Vector3(1.05, -0.05, -0.9), Vector3(-0.35, 0.9, 0.15)],
+		[Vector3(-0.6, -0.34, -0.74), Vector3(-0.5, 0.6, -0.2)],
+		[Vector3(0.6, -0.34, -0.74), Vector3(0.5, 0.6, -0.2)],
+	]
+	for k in rows.size():
+		out.append(ShipArt.Frond.new("Evo%d" % k, "", rows[k][0], rows[k][1], Vector3(0, 0, 1), 0.32, 0.055))
+	return out
 
 
 static func _bow_pts(rx: float, y0: float, ry: float, z0: float, zt: float, n: int) -> PackedVector3Array:
@@ -59,7 +95,8 @@ static func _dash(b) -> void:
 	Kit.grid(b, rows, true, Callable(), col)
 
 
-static func build() -> Node3D:
+static func build(screens: Array[ScreenSpec] = default_screens(),
+		specs: Array[ShipArt.Frond] = default_fronds()) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cockpit"
 	var fb = Kit.Builder.new()
@@ -92,20 +129,16 @@ static func build() -> Node3D:
 		Kit.tube(fb, post, _const_radii(3, 0.006), 5, ti)
 	_dash(fb)
 	# screen bezels
-	for spec in SCREENS:
-		var pos: Vector3 = spec[0]
-		var xf := Transform3D(Basis(Vector3.UP, float(spec[1])) * Basis(Vector3.RIGHT, -0.567), pos)
-		Kit.panel(fb, xf.translated_local(Vector3(0, 0, -0.004)), 0.23, 0.135, Color(0, 1, 0, 0))
+	for spec in screens:
+		Kit.panel(fb, spec.transform().translated_local(Vector3(0, 0, -0.004)), 0.23, 0.135, Color(0, 1, 0, 0))
 	Kit.mesh_node(fb.commit(Mat.cockpit_frame()), "Frame", root, false)
 
-	# MFDs
-	for spec in SCREENS:
+	# MFDs: each screen carries its role, which the shader turns into content
+	for spec in screens:
 		var sb = Kit.Builder.new()
-		var pos: Vector3 = spec[0]
-		var xf := Transform3D(Basis(Vector3.UP, float(spec[1])) * Basis(Vector3.RIGHT, -0.567), pos)
-		Kit.panel(sb, xf, 0.2, 0.11, Color.WHITE)
-		var mi := Kit.mesh_node(sb.commit(Mat.screen()), "Screen%d" % int(spec[2]), root, false)
-		mi.set_instance_shader_parameter("screen_id", float(spec[2]))
+		Kit.panel(sb, spec.transform(), 0.2, 0.11, Color.WHITE)
+		var mi := Kit.mesh_node(sb.commit(Mat.screen()), spec.node_name(), root, false)
+		mi.set_instance_shader_parameter("screen_id", float(spec.role))
 
 	# HUD combiner and faint canopy glass
 	var gb = Kit.Builder.new()
@@ -116,17 +149,10 @@ static func build() -> Node3D:
 	Kit.mesh_node(cb.commit(Mat.glass(0.12)), "CanopyGlass", root, false)
 
 	# alien growth that creeps along the frame once evolved
-	var evo_specs := [
-		[Vector3(-1.05, -0.05, -0.9), Vector3(0.35, 0.9, 0.15)],
-		[Vector3(1.05, -0.05, -0.9), Vector3(-0.35, 0.9, 0.15)],
-		[Vector3(-0.6, -0.34, -0.74), Vector3(-0.5, 0.6, -0.2)],
-		[Vector3(0.6, -0.34, -0.74), Vector3(0.5, 0.6, -0.2)],
-	]
-	for k in evo_specs.size():
-		var e: Array = evo_specs[k]
+	for spec in specs:
 		var eb = Kit.Builder.new()
-		_frond(eb, Vector3.ZERO, e[1], Vector3(0, 0, 1), 0.32, 0.055, 2)
-		var pv := Kit.pivot("Evo%d" % k, root, e[0])
+		_frond(eb, Vector3.ZERO, spec.direction, spec.normal, spec.length, spec.chord, 2)
+		var pv := Kit.pivot(spec.name, root, spec.position)
 		Kit.mesh_node(eb.commit(Mat.evo_fin()), "Mesh", pv, false)
 		pv.scale = Vector3.ONE * 0.001
 		pv.visible = false
@@ -158,45 +184,48 @@ static func _frond(b, start: Vector3, dir: Vector3, n: Vector3, length: float, c
 		sg = -sg
 
 
-static func bind(root: Node3D) -> Dictionary:
-	var screens := []
-	for i in SCREENS.size():
-		var s: GeometryInstance3D = root.get_node("Screen%d" % i)
-		s.set_instance_shader_parameter("screen_id", float(i))
-		screens.append(s)
-	var evo := []
-	for i in 4:
-		evo.append(root.get_node("Evo%d" % i))
-	return {"kind": "cockpit", "frame": root.get_node("Frame"), "screens": screens, "evo": evo,
-		"light": root.get_node("DashLight")}
+# Typed references into one built cockpit, plus its animation state.
+var frame: GeometryInstance3D
+var screens: Array[GeometryInstance3D] = []
+var fronds: Array[ShipArt.Hinged] = []
+var light: OmniLight3D
 
 
-static func animate(art: Dictionary, throttle: float, evolved: bool, time: float) -> void:
-	var dt := clampf(time - float(art.get("t", time)), 0.0, 0.1)
-	art["t"] = time
-	var thr := lerpf(float(art.get("thr", throttle)), clampf(throttle, 0.0, 1.0), 1.0 - exp(-dt * 6.0))
-	art["thr"] = thr
-	var ev := move_toward(float(art.get("ev", 1.0 if evolved else 0.0)), 1.0 if evolved else 0.0, dt * 0.45)
-	art["ev"] = ev
-	var frame: GeometryInstance3D = art["frame"]
+func _init(cockpit: Node3D, screen_specs: Array[ScreenSpec] = default_screens(),
+		frond_specs: Array[ShipArt.Frond] = default_fronds()) -> void:
+	super(cockpit)
+	frame = _geometry("Frame")
+	light = _light("DashLight")
+	for spec in screen_specs:
+		var screen := _geometry(spec.node_name())
+		if screen == null:
+			continue
+		# The shader picks content by this exact value, so it must equal the authored role.
+		var id = screen.get_instance_shader_parameter("screen_id")
+		if typeof(id) != TYPE_FLOAT or float(id) != float(spec.role):
+			bind_errors.append("screen '%s' has screen_id %s, expected %d" % [spec.node_name(), str(id), spec.role])
+			continue
+		screens.append(screen)
+	fronds = _bind_fronds(frond_specs)
+
+
+func animate(throttle: float, evolved: bool, time: float) -> void:
+	_smooth(throttle, evolved, time, 6.0)
 	frame.set_instance_shader_parameter("evolve", ev)
 	frame.set_instance_shader_parameter("glow", 0.5 + 0.3 * thr)
 	var power := 0.96 + 0.04 * sin(time * 50.0) * sin(time * 3.1)
-	for s in art["screens"]:
-		var g: GeometryInstance3D = s
+	for g in screens:
 		g.set_instance_shader_parameter("throttle", thr)
 		g.set_instance_shader_parameter("evolve", ev)
 		g.set_instance_shader_parameter("power", power)
-	var evo: Array = art["evo"]
-	for i in evo.size():
+	for i in fronds.size():
 		var e := clampf((ev - float(i) * 0.08) / 0.6, 0.0, 1.0)
-		var pv: Node3D = evo[i]
+		var pv := fronds[i].pivot
 		pv.visible = e > 0.002
 		pv.scale = Vector3.ONE * maxf(e + sin(e * PI) * 0.12, 0.001)
 		if pv.visible:
-			var fm: GeometryInstance3D = pv.get_node("Mesh")
+			var fm := fronds[i].mesh
 			fm.set_instance_shader_parameter("unfold", e)
 			fm.set_instance_shader_parameter("glow", 0.45)
-	var light: OmniLight3D = art["light"]
 	light.light_energy = 0.3 + 0.15 * thr + 0.25 * ev
 	light.light_color = Color(0.4, 0.9, 1.0).lerp(Color(0.65, 0.5, 1.0), ev)
