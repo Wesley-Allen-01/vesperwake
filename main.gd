@@ -372,7 +372,7 @@ func set_mode(next: String) -> void:
 	nav.reset_stick()
 	if was_flying != flying():
 		# Buttons still held across the switch must not act in the other context.
-		for action in ["fire","boost","dodge","drift","view","power","target"]:
+		for action in Controls.BUTTONS:
 			Input.action_release(action)
 	Input.mouse_mode = CAPTURE if flying() and not smoke else VISIBLE
 	var paused := mode == "paused" or (mode == "options" and options_from == "paused")
@@ -391,12 +391,12 @@ func hover(index: int) -> void:
 	# Hover only follows a mouse that really moved, so pad-time jitter cannot steal the focus.
 	if nav.device != "kbm":
 		return
-	if controls.rebinding < 0 and index >= 0 and index < menu_items().size():
+	if not controls.is_capturing() and index >= 0 and index < menu_items().size():
 		selected = index
 
 func choose(index: int) -> void:
 	var rows := menu_items()
-	if index < 0 or index >= rows.size() or controls.rebinding >= 0:
+	if index < 0 or index >= rows.size() or controls.is_capturing():
 		return
 	cue("ui")
 	match mode:
@@ -420,10 +420,10 @@ func choose(index: int) -> void:
 				elif index == rows.size() - 2:
 					controls.reset_controls()
 				elif index == rows.size() - 3:
-					controls.page = (controls.page + 1) % ceili(float(controls.ACTIONS.size()) / controls.PAGE)
+					controls.next_page()
 					selected = 0
 				else:
-					controls.begin_rebind(controls.page * controls.PAGE + index)
+					controls.begin_capture(controls.id_on_page(index))
 				return
 			if index == 0:
 				mapping = true
@@ -479,7 +479,7 @@ func quit_game(code := 0) -> void:
 func _input(event: InputEvent) -> void:
 	var command := nav.feed(event)
 	last_input_pad = nav.device == "pad"
-	if controls.rebinding >= 0:
+	if controls.is_capturing():
 		# Capture has priority over menu navigation, so A, B and the sticks can be bound.
 		if controls.capture(event):
 			get_viewport().set_input_as_handled()
@@ -493,7 +493,7 @@ func _input(event: InputEvent) -> void:
 			back()
 			get_viewport().set_input_as_handled()
 		elif event.is_pressed() and not event.is_echo():
-			for action in ["drift","view","power","target","dodge"]:
+			for action in Controls.DISCRETE:
 				if event.is_action_pressed(action):
 					action_pressed(action)
 					break
@@ -537,27 +537,27 @@ func on_pad_changed(id: int, connected: bool) -> void:
 func pad_keys() -> Array:
 	return Hints.pad_entries(controls)
 
-func action_pressed(action: String) -> void:
+func action_pressed(action: StringName) -> void:
 	match action:
-		"drift":
+		Controls.DRIFT:
 			flight.drift = not flight.drift
 			drift_toggled.emit()
 			announce("Inertial drift" if flight.drift else "Flight assist engaged", 1.5)
-		"view":
+		Controls.VIEW:
 			cockpit = not cockpit
 			view_toggled.emit()
 			exterior.visible = not cockpit
 			cockpit_view.visible = cockpit
-		"power":
+		Controls.POWER:
 			flight.cycle_power()
 			announce(Power.announcement(flight.power), 1.4)
-		"target":
+		Controls.TARGET:
 			locked = not locked and not enemies.is_empty()
 			if locked:
 				target = nearest_target(true)
 			announce("Tracking target" if locked else "Manual tracking", 1.3)
-		"dodge":
-			if flight.try_evade(Input.get_axis("left","right"), Input.get_axis("down","up"), pilot.basis):
+		Controls.DODGE:
+			if flight.try_evade(Input.get_axis(Controls.LEFT, Controls.RIGHT), Input.get_axis(Controls.DOWN, Controls.UP), pilot.basis):
 				cue("boost")
 
 func reset_scene() -> void:
@@ -625,7 +625,7 @@ func _process(dt: float) -> void:
 	if smoke:
 		smoke.tick(dt)
 	pad_note_t = maxf(0.0, pad_note_t - dt)
-	if not flying() and controls.rebinding < 0:
+	if not flying() and not controls.is_capturing():
 		var repeat := nav.tick(dt)
 		if repeat != "":
 			menu_command(repeat)
@@ -662,20 +662,20 @@ func step(dt: float) -> void:
 	update_enemies(dt)
 	if not flying(): return
 	if not locked or target.is_empty(): target = nearest_target(locked)
-	if Input.is_action_pressed("fire") and fire_delay <= 0.0:
+	if Input.is_action_pressed(Controls.FIRE) and fire_delay <= 0.0:
 		shoot()
 	move_bolts(dt)
 
 func fly(dt: float) -> void:
 	var cmd := Flight.Command.new()
-	var pad := Input.get_vector("aim_l", "aim_r", "aim_u", "aim_d")
+	var pad := Input.get_vector(Controls.AIM_L, Controls.AIM_R, Controls.AIM_U, Controls.AIM_D)
 	cmd.steer = (pad * controls.settings.sensitivity + mouse).limit_length()
 	mouse *= exp(-dt * 3.65)
-	cmd.roll = Input.get_axis("roll_r", "roll_l")
+	cmd.roll = Input.get_axis(Controls.ROLL_R, Controls.ROLL_L)
 	if locked and not target.is_empty():
 		cmd.lock_point = intercept(target)
-	cmd.move = Vector3(Input.get_axis("left","right"), Input.get_axis("down","up"), Input.get_axis("ahead","back")).limit_length()
-	cmd.boost = Input.is_action_pressed("boost")
+	cmd.move = Vector3(Input.get_axis(Controls.LEFT, Controls.RIGHT), Input.get_axis(Controls.DOWN, Controls.UP), Input.get_axis(Controls.AHEAD, Controls.BACK)).limit_length()
+	cmd.boost = Input.is_action_pressed(Controls.BOOST)
 	cmd.cruise = phase == "flight"
 	cmd.launch_time = mission_time
 	cmd.shield_regen = hurt <= 0.0
@@ -1423,7 +1423,7 @@ func hud_data() -> Dictionary:
 		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
 		"objective":objective, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
-		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
+		"menu_items":menu_items(), "selected":selected, "rebinding":controls.is_capturing(), "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,
 		"progress":progress, "pad":nav.device == "pad", "pad_note":pad_note if pad_note_t > 0.0 else "",
 		"pad_keys":pad_keys(), "hints":Hints.labels(controls), "damage":clampf(shake * 1.5,0.0,1.0),
