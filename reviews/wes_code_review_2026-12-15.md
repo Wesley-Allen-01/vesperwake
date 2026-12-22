@@ -100,7 +100,6 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-040 | Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped | medium | Confirmed | SS, SO | art/ships/player_ship.gd:264 | fixed (PR #35) | #15 |
 | WCR-041 | Cockpit screen roles are positional IDs shared with a shader fallback | medium | Confirmed | SS, SE | art/ships/cockpit.gd:101 | fixed (PR #35) | #15 |
 | WCR-042 | Mesh placement and shading repeat geometry algorithms | medium | Confirmed | SS | art/ships/enemy_ship.gd:30 | fixed (PR #38) | #17 |
-
 | WCR-043 | Generated audio inventory and tempo are defined separately in generators and runtime | medium | Confirmed | SS | sound/score.gd:9 | open | #16 |
 | WCR-044 | Music progression splits chord and bass roots into parallel tables | medium | Confirmed | SS | sound/tools/music.py:9 | fixed (PR #38) | #17 |
 | WCR-045 | Sky bake and shader independently encode the projection and sun | medium | Confirmed | SS | art/cosmos/heavens.gdshader:3 | fixed (PR #38) | #17 |
@@ -125,7 +124,6 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-064 | Audio diagnostics depend on score internals and skip live mixing rules | medium | Confirmed | CT | tests/audio/fixture/main.gd:76 | open | #16 |
 | WCR-065 | Shared mesh generation has no topology tests | medium | Confirmed | CT | art/ships/mesh_kit.gd:21 | fixed (PR #38) | #17 |
 | WCR-066 | Ship animation and per-instance material contracts are untested | medium | Confirmed | CT | art/models.gd:58 | fixed (PR #35) | #15 |
-
 | WCR-067 | Native export safety paths lack a regression fixture | medium | Confirmed | CT | scripts/export-mac.sh:15 | open | #21 |
 | WCR-068 | Focused regression tests have no documented run command | medium | Confirmed | CT | README.md:85 | fixed (PR #26) | #12 |
 | WCR-069 | HUD-internal positional tuples and string-keyed fade and meter state | low | Likely | IT, SE | ui/hud.gd:68 | open | #18 |
@@ -163,7 +161,6 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-101 | Boss reveal and enemy damage flash read metadata that nothing writes | low | Confirmed | SO | art/models.gd:11 | fixed (PR #35) | #15 |
 | WCR-102 | Mesh builders accept incomplete geometry as a silent no-op | low | Confirmed | SO | art/ships/mesh_kit.gd:55 | fixed (PR #38) | #17 |
 | WCR-103 | Ship mesh helpers expose topology and callback options with no callers | low | Confirmed | SO | art/ships/mesh_kit.gd:81 | fixed (PR #38) | #17 |
-
 | WCR-104 | Impossible survey states silently skip beacon work | low | Confirmed | SO | main.gd:219 | open | #20 |
 | WCR-105 | Input treats menu rows as possibly absent in valid menu modes | low | Confirmed | SO | main.gd:394 | open | #19 |
 | WCR-106 | Boss death cleanup guards a telegraph line that must exist | low | Confirmed | SO | main.gd:1099 | open | #13 |
