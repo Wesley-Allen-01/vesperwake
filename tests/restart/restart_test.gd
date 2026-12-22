@@ -40,7 +40,7 @@ func _process(_delta: float) -> bool:
 	return false
 
 func art_ev(ship: Node3D) -> float:
-	return float(ship.get_meta("vesper_art").get("ev", 0.0))
+	return game.models.art_of(ship).ev
 
 # Everything a player can see or feel in the first frame of a run.
 func snapshot() -> Dictionary:

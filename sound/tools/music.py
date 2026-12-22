@@ -1,5 +1,7 @@
 """Bakes VESPERWAKE's adaptive score stems. Tempo and output filenames come from the shared bank manifest."""
+import math
 import numpy as np, os, sys
+from dataclasses import dataclass
 from dsp import *
 from bank import BANK, OUTPUT
 
@@ -8,8 +10,30 @@ N8 = int(round(8 * BAR * SR)); N16 = N8 * 2
 OUT = OUTPUT
 
 # D minor world: Dm9 | Bbmaj9 | Gm7 | A7(b9-ish) ; two bars each
-CH = [[50, 53, 57, 60, 64], [46, 50, 53, 57, 60], [43, 50, 53, 58, 62], [45, 52, 55, 61, 64]]
-ROOT = [38, 34, 31, 33]
+@dataclass(frozen=True)
+class Chord:
+    notes: tuple[int, ...]
+    root: int
+    bars: int
+
+
+PROGRESSION = (
+    Chord((50, 53, 57, 60, 64), 38, 2),
+    Chord((46, 50, 53, 57, 60), 34, 2),
+    Chord((43, 50, 53, 58, 62), 31, 2),
+    Chord((45, 52, 55, 61, 64), 33, 2),
+)
+
+
+def chord_starts(progression):
+    bar = 0
+    for chord in progression:
+        yield bar, chord
+        bar += chord.bars
+
+
+def chords_by_bar():
+    return [chord for chord in PROGRESSION for _ in range(chord.bars)]
 # MOTIF "wake": A D F E D  (beat, midi, beats)
 MOTIF = [(0, 69, 1), (1, 74, 1), (2, 77, 1.5), (3.5, 76, 0.5), (4, 74, 2.5)]
 def at(bar, beat=0.0): return int((bar * BAR + beat * BEAT) * SR)
@@ -55,14 +79,18 @@ def brass(m, dur, bright=3200):
     s = swell_lp(s, 600, bright, 0.12)
     return s * env_asr(n, 0.05, min(0.25, dur * 0.4))
 
+AH = ((800, 90, 1.0), (1150, 110, .6), (2800, 200, .25))
+OH = ((450, 70, 1.0), (800, 90, .5), (2830, 200, .12))
+OO = ((325, 60, 1.0), (700, 80, .35), (2700, 200, .08))
+VOWELS = (AH, OH, OO)
+
+
 def formant_voice(m, dur, vowel, seed=0):
-    F = {'ah': [(800, 90, 1.0), (1150, 110, .6), (2800, 200, .25)], 'oh': [(450, 70, 1.0), (800, 90, .5), (2830, 200, .12)],
-         'oo': [(325, 60, 1.0), (700, 80, .35), (2700, 200, .08)]}[vowel]
     n = int(dur * SR); t = tt(n)
     f = mtof(m) * (1 + 0.004 * np.sin(PI2 * 5.0 * t + seed) * smooth(t / 0.8))
     s = sum(saw(f * 2 ** (c / 1200), n, ph) for c, ph in ((-14, 0), (0, .4), (13, .7))) / 3
     s += 0.05 * noise(n)
-    return sum(g * formant(s, fc, bw) for fc, bw, g in F) * env_asr(n, 0.7, 1.0)
+    return sum(g * formant(s, fc, bw) for fc, bw, g in vowel) * env_asr(n, 0.7, 1.0)
 
 # ------------------------------------------------------------ drums
 def kick(f0=48, punch=1.0):
@@ -98,18 +126,19 @@ def clank(f=640, tau=0.35):
 # ------------------------------------------------------------ stems
 def stem_pad():
     buf = np.zeros((N16, 2)); IR = make_ir(5.0, 11)
-    for j in range(8):
-        cyc = j // 4; notes = list(CH[j % 4])
-        if cyc: notes = [notes[0] + (0 if k < 1 else 12 * (k % 2)) for k in range(len(notes))] if False else [m + (12 if k >= 3 else 0) for k, m in enumerate(notes)]
-        d = 2 * BAR + 3.2
+    for j, (bar, chord) in enumerate(chord_starts(PROGRESSION * 2)):
+        notes = chord.notes
+        if j >= len(PROGRESSION):
+            notes = [m + (12 if k >= 3 else 0) for k, m in enumerate(notes)]
+        d = chord.bars * BAR + 3.2
         v = pad_chord(notes, d, j) * env_asr(int(d * SR), 1.5, 1.9)[:, None]
-        putst(buf, v, at(j * 2) - int(0.9 * SR))
+        putst(buf, v, at(bar) - int(0.9 * SR))
         # glass shimmer on top
         t = tt(int(d * SR)); sh = np.zeros_like(t)
         for k, m in enumerate(notes[-3:]):
             sh += np.sin(PI2 * mtof(m + 24) * t) * (0.5 + 0.5 * np.sin(PI2 * (0.09 + .04 * k) * t + k * 2)) ** 2
         pan = np.sin(PI2 * 0.06 * j)
-        put(buf, sh * 0.05 * env_asr(len(t), 1.2, 1.8), at(j * 2) - int(0.7 * SR), pan)
+        put(buf, sh * 0.05 * env_asr(len(t), 1.2, 1.8), at(bar) - int(0.7 * SR), pan)
     buf = reverb(buf, IR, 0.8)
     return widen(buf, 1.4)
 
@@ -139,10 +168,10 @@ def stem_bells():
         for b, m, d in MOTIF:
             put(buf, bell(m + shift + 12, 3.2) * vel, at(bar, b * 1.0), 0.15 * (b - 2), 1)
     phrase(0, 0, .5); phrase(4, 5, .45)
-    arp = [[0, 2, 4, 3, 1], [4, 2, 0, 1, 3]]
+    chords = chords_by_bar()
     for bar in (2, 6):
         for k in range(6):
-            m = CH[bar // 2][[0, 2, 4, 3, 2, 4][k]] + 24
+            m = chords[bar].notes[[0, 2, 4, 3, 2, 4][k]] + 24
             put(buf, bell(m, 2.6, .8) * .25, at(bar, k * 1.25 + 0.3), (-1) ** k * 0.6)
     buf = pingpong(buf, BEAT * 0.75, 0.55, 0.5)
     buf = reverb(buf, IR, 1.0)
@@ -190,8 +219,8 @@ def stem_drums():
 
 def stem_bass():
     buf = np.zeros((N8, 2))
-    for bar in range(8):
-        root = ROOT[bar // 2] + 12
+    for bar, chord in enumerate(chords_by_bar()):
+        root = chord.root + 12
         for s in range(0, 16, 2):
             m = root + (12 if s in (6, 14) and bar % 4 != 3 else 0)
             if bar % 4 == 3 and s >= 8: m = root + [0, 7, 12, 7][(s - 8) // 2 % 4]
@@ -207,8 +236,8 @@ def stem_arp():
     buf = np.zeros((N8, 2)); IR = make_ir(2.0, 51)
     pat = [0, 1, 2, 3, 2, 1, 2, 4, 0, 1, 2, 3, 2, 4, 3, 2]
     acc = [1, .5, .65, .5, .85, .5, .65, .5] * 2
-    for bar in range(8):
-        ch = CH[bar // 2]; up = 12 if bar < 4 else 24
+    for bar, chord in enumerate(chords_by_bar()):
+        ch = chord.notes; up = 12 if bar < 4 else 24
         for s in range(16):
             m = ch[pat[s]] + up
             n = int(STEP * 1.3 * SR); f = float(mtof(m))
@@ -221,8 +250,8 @@ def stem_arp():
 def stem_strings():
     buf = np.zeros((N8, 2)); IR = make_ir(2.8, 61)
     rhythm = [0, 3, 6, 8, 11, 14]
-    for bar in range(8):
-        ch = CH[bar // 2]
+    for bar, chord in enumerate(chords_by_bar()):
+        ch = chord.notes
         if bar < 4:
             for s in rhythm:
                 for k, i in enumerate((1, 2, 3)):
@@ -240,9 +269,9 @@ def stem_strings():
 
 def stem_brass():
     buf = np.zeros((N8, 2)); IR = make_ir(3.0, 71)
-    def phrase(bar, sh, vel, beats=None):
+    def phrase(bar, sh, vel):
         for b, m, d in MOTIF:
-            for dm, pan, g in ((0, -.2, 1), (-12, .2, .8), (-5 if False else 7 - 12, 0, .45)):
+            for dm, pan, g in ((0, -.2, 1), (-12, .2, .8), (-5, 0, .45)):
                 put(buf, brass(m + sh - 12 + dm + 12, d * BEAT + .2) * vel * g, at(bar, b), pan)
     phrase(0, 0, .5); phrase(4, 5, .5)
     # answering fragments & climb to cadence
@@ -252,22 +281,26 @@ def stem_brass():
         put(buf, brass(m - 12, BEAT * .9) * .55, at(6, k), (k - 1.5) * .3)
     for bar, ch, b in ((3, 1, 3), (7, 3, 3)):
         for d, m in ((0, 0), (0, 7), (0, 12)):
-            put(buf, brass(CH[ch][0] + 12 + m, BEAT * 0.9) * .5, at(bar, b), 0)
+            put(buf, brass(PROGRESSION[ch].notes[0] + 12 + m, BEAT * 0.9) * .5, at(bar, b), 0)
     for c in range(2): buf[:, c] = buf[:, c] * pump(N8, 0.3)
     return widen(reverb(buf, IR, 0.8), 1.3)
 
 # ---------------- boss
-BROOT = [38, 39, 38, 33]
-BCH = [[50, 57, 62, 65], [51, 55, 58, 63], [50, 57, 62, 65], [45, 52, 58, 64]]
+BOSS_PROGRESSION = (
+    Chord((50, 57, 62, 65), 38, 2),
+    Chord((51, 55, 58, 63), 39, 2),
+    Chord((50, 57, 62, 65), 38, 2),
+    Chord((45, 52, 58, 64), 33, 2),
+)
 def stem_boss_drone():
     buf = np.zeros((N8, 2)); IR = make_ir(4.0, 81, 900); r = np.random.default_rng(9)
-    for j in range(4):
-        d = 2 * BAR + 0.8; n = int(d * SR); t = tt(n); f = float(mtof(BROOT[j]))
+    for j, (bar, chord) in enumerate(chord_starts(BOSS_PROGRESSION)):
+        d = chord.bars * BAR + 0.8; n = int(d * SR); t = tt(n); f = float(mtof(chord.root))
         x = sum(saw(f * 2 ** (c / 1200), n, p) for c, p in ((-12, 0), (0, .4), (11, .7))) / 3
         x = lp(x, 360) * (1 + .35 * np.sin(PI2 * 3.0 * t)) + sine(f / 2, n) * .7 + lp(saw(f * 2, n), 900) * .3
-        put(buf, x * env_asr(n, .5, .6), at(j * 2) - int(.2 * SR), 0, 1)
+        put(buf, x * env_asr(n, .5, .6), at(bar) - int(.2 * SR), 0, 1)
         howl = resonant(noise(n), 900 + 300 * j, 14) * (0.5 + .5 * np.sin(PI2 * 0.4 * t)) * .15
-        put(buf, howl * env_asr(n, 1.0, 1.0), at(j * 2), (-1) ** j * .7)
+        put(buf, howl * env_asr(n, 1.0, 1.0), at(bar), (-1) ** j * .7)
     for bar in range(8):
         put(buf, tom(55, .5) * .8, at(bar, 0), 0)
         if bar % 2: put(buf, clank(430 + 40 * bar, .5) * .35, at(bar, 2.5), (-1) ** bar * .6)
@@ -277,19 +310,18 @@ def stem_boss_drone():
 
 def stem_boss_choir():
     buf = np.zeros((N8, 2)); IR = make_ir(5.5, 91, 2500)
-    vow = ['ah', 'oh', 'oo', 'ah']
-    for j in range(4):
-        d = 2 * BAR + 1.2
-        for k, m in enumerate(BCH[j]):
-            v = formant_voice(m, d, vow[(j + k) % 3], j * 4 + k) * .35
-            put(buf, v, at(j * 2) - int(.4 * SR), -0.9 + 0.6 * k)
+    for j, (bar, chord) in enumerate(chord_starts(BOSS_PROGRESSION)):
+        d = chord.bars * BAR + 1.2
+        for k, m in enumerate(chord.notes):
+            v = formant_voice(m, d, VOWELS[(j + k) % len(VOWELS)], j * 4 + k) * .35
+            put(buf, v, at(bar) - int(.4 * SR), -0.9 + 0.6 * k)
     # dark Phrygian motif: A D F Eb D
     for bar, sh in ((0, -12), (4, -12)):
         for b, m, d in MOTIF:
             mm = m + sh - (1 if m == 76 else 0)
-            put(buf, formant_voice(mm, d * BEAT + .6, 'ah') * .6, at(bar, b), 0.1)
+            put(buf, formant_voice(mm, d * BEAT + .6, AH) * .6, at(bar, b), 0.1)
     for b, m in ((0, 57), (1, 62), (2, 65), (3, 63)):
-        put(buf, formant_voice(m - 12, BEAT * 1.4, 'oh') * .55, at(6, b), (b - 1.5) * .3)
+        put(buf, formant_voice(m - 12, BEAT * 1.4, OH) * .55, at(6, b), (b - 1.5) * .3)
     return widen(reverb(buf, IR, 1.0), 1.5)
 
 def stem_boss_drums():
@@ -314,41 +346,52 @@ def stem_boss_drums():
     return widen(buf + sn, 1.2)
 
 # ---------------- stingers (one-shot)
+def victory_stinger(buf):
+    for k, m in enumerate((50, 57, 62, 66, 69, 74)):
+        d = 10; nn = int(d * SR)
+        x = sum(saw(float(mtof(m)) * 2 ** (c / 1200), nn, p) for c, p in ((-9, 0), (0, .4), (9, .7))) / 3
+        x = swell_lp(x, 500, 3200, 1.5) * env_asr(nn, 1.5, 4.0)
+        put(buf, x * .5, int(.3 * SR), -.8 + .32 * k)
+    for k, (b, m, d) in enumerate(MOTIF):
+        m2 = m + (1 if m == 77 else 0)
+        for dm in (0, -12):
+            put(buf, brass(m2 + dm, d * BEAT * 1.4 + .3) * .55, int((1.0 + b * BEAT * 1.15) * SR), 0.1)
+    for k, m in enumerate((74, 78, 81, 86, 90, 93, 98)):
+        put(buf, bell(m, 4.0) * .3, int((4.5 + k * .28) * SR), -0.8 + k * .26)
+    for i in range(16): put(buf, tom(70, .5) * (.2 + .03 * i), int((.5 + i * .18) * SR), 0)
+    put(buf, crash(5, 1.6), int(4.2 * SR), 0, .5); put(buf, kick(38, 1.3), int(4.2 * SR), 0, 1)
+
+
+def defeat_stinger(buf):
+    n = len(buf)
+    f = np.linspace(110, 52, n) * (1 + .01 * np.sin(PI2 * 3 * tt(n)))
+    x = lp(saw(f, n) + saw(f * 1.01, n), 300) * env_asr(n, .1, 5) * .6 + sine(f / 2, n) * .5 * env_asr(n, .1, 5)
+    put(buf, x, 0, 0)
+    for k, (b, m, d) in enumerate(MOTIF[:3]):
+        put(buf, bell(m - 12 - k, 5.0, .6) * .4, int((1.0 + k * 1.6) * SR), (-1) ** k * .4)
+    put(buf, bell(57 - 12, 7.0, .4) * .45, int(5.2 * SR), 0)
+    put(buf, tom(50, 1.2) * 1.0, 0, 0); put(buf, hp(noise(int(2 * SR)), 1200) * env_ad(int(2 * SR), .5, .7) * .2, 0, 0)
+
+
+STINGERS = {
+    "victory": (victory_stinger, 12.0, 123),
+    "defeat": (defeat_stinger, 10.0, 124),
+}
+
+
 def stinger(kind):
-    L = 12.0 if kind == 'victory' else 10.0
-    n = int(L * SR); buf = np.zeros((n, 2)); IR = make_ir(6.0, 123 if kind == 'victory' else 124, 2200)
-    if kind == 'victory':
-        for k, m in enumerate((50, 57, 62, 66, 69, 74)):
-            d = 10; nn = int(d * SR)
-            x = sum(saw(float(mtof(m)) * 2 ** (c / 1200), nn, p) for c, p in ((-9, 0), (0, .4), (9, .7))) / 3
-            x = swell_lp(x, 500, 3200, 1.5) * env_asr(nn, 1.5, 4.0)
-            put(buf, x * .5, int(.3 * SR), -.8 + .32 * k)
-        for k, (b, m, d) in enumerate(MOTIF):
-            m2 = m + (1 if m == 77 else 0) + (1 if m == 76 else 0) - 0  # F -> F#, E stays? (E5=76 kept)
-            m2 = m + (1 if m == 77 else 0)
-            for dm in (0, -12):
-                put(buf, brass(m2 + dm, d * BEAT * 1.4 + .3) * .55, int((1.0 + b * BEAT * 1.15) * SR), 0.1)
-        for k, m in enumerate((74, 78, 81, 86, 90, 93, 98)):
-            put(buf, bell(m, 4.0) * .3, int((4.5 + k * .28) * SR), -0.8 + k * .26)
-        for i in range(16): put(buf, tom(70, .5) * (.2 + .03 * i), int((.5 + i * .18) * SR), 0)
-        put(buf, crash(5, 1.6), int(4.2 * SR), 0, .5); put(buf, kick(38, 1.3), int(4.2 * SR), 0, 1)
-    else:
-        f = np.linspace(110, 52, n) * (1 + .01 * np.sin(PI2 * 3 * tt(n)))
-        x = lp(saw(f, n) + saw(f * 1.01, n), 300) * env_asr(n, .1, 5) * .6 + sine(f / 2, n) * .5 * env_asr(n, .1, 5)
-        put(buf, x, 0, 0)
-        for k, (b, m, d) in enumerate(MOTIF[:3]):
-            put(buf, bell(m - 12 - k, 5.0, .6) * .4, int((1.0 + k * 1.6) * SR), (-1) ** k * .4)
-        put(buf, bell(57 - 12, 7.0, .4) * .45, int(5.2 * SR), 0)
-        put(buf, tom(50, 1.2) * 1.0, 0, 0); put(buf, hp(noise(int(2 * SR)), 1200) * env_ad(int(2 * SR), .5, .7) * .2, 0, 0)
+    if kind not in STINGERS:
+        raise ValueError(f"unknown stinger: {kind}")
+    render, duration, seed = STINGERS[kind]
+    buf = np.zeros((int(duration * SR), 2))
+    render(buf)
+    IR = make_ir(6.0, seed, 2200)
     buf = widen(reverb(buf, IR, 0.9), 1.4)
     buf = finalize_stem(buf, -19)
-    fade = np.minimum(1, (L - tt(n)) / 1.0)[:, None] if False else 1
     to_ogg(buf, os.path.join(OUT, BANK["stingers"][kind]), 5)
     print('  stinger', kind)
 
-import math
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True)
     only = sys.argv[1:]
     jobs = {
         "pad": (stem_pad, -21), "air": (stem_air, -24), "bells": (stem_bells, -22),
@@ -357,6 +400,12 @@ if __name__ == '__main__':
         "boss_drone": (stem_boss_drone, -20), "boss_choir": (stem_boss_choir, -22),
         "boss_drums": (stem_boss_drums, -19),
     }
+    manifest_jobs = BANK["stems"].keys() | BANK["stingers"].keys()
+    synth_jobs = jobs.keys() | STINGERS.keys()
+    unknown = set(only) - (manifest_jobs & synth_jobs)
+    if unknown:
+        sys.exit("unknown music bake job: " + ", ".join(sorted(unknown)))
+    os.makedirs(OUT, exist_ok=True)
     for name in BANK["stems"]:
         if only and name not in only:
             continue
