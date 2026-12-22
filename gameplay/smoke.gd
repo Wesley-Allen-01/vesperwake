@@ -409,7 +409,7 @@ func run_stage() -> void:
 # -- pilot --------------------------------------------------------------
 
 func art_evolution(ship: Node3D) -> float:
-	return float(ship.get_meta("vesper_art").get("ev", 0.0))
+	return game.models.art_of(ship).ev
 
 func fresh_rng_state() -> int:
 	var probe := RandomNumberGenerator.new()

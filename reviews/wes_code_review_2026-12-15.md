@@ -69,7 +69,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-009 | The audio fixture records failures but always exits 0 | high | Confirmed | CT | tests/audio/fixture/main.gd:150 | fixed (PR #27) | #7 |
 | WCR-010 | The controls table is positional: magic row numbers, signed-int encoding, `apply(13)` | medium | Confirmed | IT, SE, SS, SV, IS | gameplay/controls.gd:5 | open | #14 |
 | WCR-011 | Audio FX and MIX tables are positional arrays tied to stem order | medium | Confirmed | IT, SE, SS | sound/score.gd:11 | open | #16 |
-| WCR-012 | Per-ship "art" Dictionary is an untyped record shared across files | medium | Confirmed | IT | art/models.gd:44 | open | #15 |
+| WCR-012 | Per-ship "art" Dictionary is an untyped record shared across files | medium | Confirmed | IT | art/models.gd:44 | fixed (PR #35) | #15 |
 | WCR-013 | Bolts, sparks, obstacles, stats and beacons are anonymous Dictionaries | medium | Confirmed | IT | main.gd:1148 | open | #21 |
 | WCR-014 | Game flow is an implicit string state machine over `mode`, `phase`, `options_from` | medium | Likely | IS, SE | main.gd:273 | open | #19 |
 | WCR-015 | Boss state is stored twice: string `mode` plus `exposed`, `dying`, `ending` | medium | Confirmed | IS, SE | main.gd:1031 | open | #13 |
@@ -80,7 +80,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-020 | `next_wave` and `gate_timer` use -1.0 to mean "not scheduled" | medium | Confirmed | SV | main.gd:86 | open | #20 |
 | WCR-021 | Power presets depend on ordinals and display abbreviations | medium | Confirmed | SE, SS | main.gd:24 | open | #2 |
 | WCR-022 | Flight action names are repeated strings across controls, main and smoke | medium | Confirmed | SE | gameplay/controls.gd:5 | open | #14 |
-| WCR-023 | Ship kind tags are repeated strings, and an invalid kind builds an empty node | medium | Confirmed | SE, SO | art/models.gd:25 | open | #15 |
+| WCR-023 | Ship kind tags are repeated strings, and an invalid kind builds an empty node | medium | Confirmed | SE, SO | art/models.gd:25 | fixed (PR #35) | #15 |
 | WCR-024 | Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim` | medium | Confirmed | SE | main.gd:909 | open | #13 |
 | WCR-025 | Boss attack properties are spread across keyed lookups by attack name | medium | Confirmed | SE, SS | main.gd:941 | open | #13 |
 | WCR-026 | Sound cue and phase typos are dropped silently | medium | Confirmed | SE, SO | sound/score.gd:135 | open | #16 |
@@ -97,8 +97,8 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-037 | Target and waypoint projection repeat the edge policy in main and HUD | medium | Confirmed | SS | main.gd:1262 | open | #18 |
 | WCR-038 | Beacon core visibility depends on child order | medium | Confirmed | SS | main.gd:720 | open | #20 |
 | WCR-039 | Carrier collision proxies duplicate render geometry | medium | Confirmed | SS | art/world.gd:74 | open | #21 |
-| WCR-040 | Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped | medium | Confirmed | SS, SO | art/ships/player_ship.gd:264 | open | #15 |
-| WCR-041 | Cockpit screen roles are positional IDs shared with a shader fallback | medium | Confirmed | SS, SE | art/ships/cockpit.gd:101 | open | #15 |
+| WCR-040 | Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped | medium | Confirmed | SS, SO | art/ships/player_ship.gd:264 | fixed (PR #35) | #15 |
+| WCR-041 | Cockpit screen roles are positional IDs shared with a shader fallback | medium | Confirmed | SS, SE | art/ships/cockpit.gd:101 | fixed (PR #35) | #15 |
 | WCR-042 | Mesh placement and shading repeat geometry algorithms | medium | Confirmed | SS | art/ships/enemy_ship.gd:30 | open | #17 |
 | WCR-043 | Generated audio inventory and tempo are defined separately in generators and runtime | medium | Confirmed | SS | sound/score.gd:9 | open | #16 |
 | WCR-044 | Music progression splits chord and bass roots into parallel tables | medium | Confirmed | SS | sound/tools/music.py:9 | open | #17 |
@@ -123,7 +123,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-063 | Camera and accessibility settings lack observable tests | medium | Confirmed | CT | main.gd:1237 | open | #21 |
 | WCR-064 | Audio diagnostics depend on score internals and skip live mixing rules | medium | Confirmed | CT | tests/audio/fixture/main.gd:76 | open | #16 |
 | WCR-065 | Shared mesh generation has no topology tests | medium | Confirmed | CT | art/ships/mesh_kit.gd:21 | open | #17 |
-| WCR-066 | Ship animation and per-instance material contracts are untested | medium | Confirmed | CT | art/models.gd:58 | open | #15 |
+| WCR-066 | Ship animation and per-instance material contracts are untested | medium | Confirmed | CT | art/models.gd:58 | fixed (PR #35) | #15 |
 | WCR-067 | Native export safety paths lack a regression fixture | medium | Confirmed | CT | scripts/export-mac.sh:15 | open | #21 |
 | WCR-068 | Focused regression tests have no documented run command | medium | Confirmed | CT | README.md:85 | fixed (PR #26) | #12 |
 | WCR-069 | HUD-internal positional tuples and string-keyed fade and meter state | low | Likely | IT, SE | ui/hud.gd:68 | open | #18 |
@@ -157,8 +157,8 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-097 | App icon boundaries and output scale have separate sources | low | Confirmed | SS | art/brand/build_icon.py:14 | open | #17 |
 | WCR-098 | The HUD's required drawing control is guarded twice | low | Confirmed | SO | ui/hud.gd:190 | open | #18 |
 | WCR-099 | Menu rendering parses two row formats the game never sends | low | Confirmed | SO | ui/hud.gd:585 | open | #18 |
-| WCR-100 | The template cache treats owned nodes as possibly freed | low | Confirmed | SO | art/models.gd:73 | open | #15 |
-| WCR-101 | Boss reveal and enemy damage flash read metadata that nothing writes | low | Confirmed | SO | art/models.gd:11 | open | #15 |
+| WCR-100 | The template cache treats owned nodes as possibly freed | low | Confirmed | SO | art/models.gd:73 | fixed (PR #35) | #15 |
+| WCR-101 | Boss reveal and enemy damage flash read metadata that nothing writes | low | Confirmed | SO | art/models.gd:11 | fixed (PR #35) | #15 |
 | WCR-102 | Mesh builders accept incomplete geometry as a silent no-op | low | Confirmed | SO | art/ships/mesh_kit.gd:55 | open | #17 |
 | WCR-103 | Ship mesh helpers expose topology and callback options with no callers | low | Confirmed | SO | art/ships/mesh_kit.gd:81 | open | #17 |
 | WCR-104 | Impossible survey states silently skip beacon work | low | Confirmed | SO | main.gd:219 | open | #20 |
@@ -375,7 +375,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-012: Per-ship "art" Dictionary is an untyped record shared across files
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: medium
 - Confidence: Confirmed
@@ -572,7 +572,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-023: Ship kind tags are repeated strings, and an invalid kind builds an empty node
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: medium
 - Confidence: Confirmed
@@ -856,7 +856,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-040: Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: medium
 - Confidence: Confirmed
@@ -873,7 +873,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-041: Cockpit screen roles are positional IDs shared with a shader fallback
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: medium
 - Confidence: Confirmed
@@ -1286,7 +1286,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-066: Ship animation and per-instance material contracts are untested
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: medium
 - Confidence: Confirmed
@@ -1835,7 +1835,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-100: The template cache treats owned nodes as possibly freed
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: low
 - Confidence: Confirmed
@@ -1851,7 +1851,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-101: Boss reveal and enemy damage flash read metadata that nothing writes
 
-- Status: open
+- Status: fixed (PR #35)
 - Issue: #15
 - Severity: low
 - Confidence: Confirmed
