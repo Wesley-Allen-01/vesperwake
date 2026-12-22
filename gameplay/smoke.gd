@@ -6,6 +6,8 @@ extends RefCounted
 # Every stage, style, profile and checkpoint is typed, so a typo fails instead of passing.
 const Controls = preload("res://gameplay/controls.gd")
 const Power = preload("res://gameplay/power.gd")
+const Foe = preload("res://gameplay/foe.gd")
+const Boss = preload("res://gameplay/boss.gd")
 const DT = 1.0 / 60.0
 const HELD: Array[StringName] = [Controls.AHEAD, Controls.BACK, Controls.LEFT, Controls.RIGHT, Controls.UP, Controls.DOWN,
 	Controls.AIM_L, Controls.AIM_R, Controls.AIM_U, Controls.AIM_D, Controls.FIRE, Controls.BOOST, Controls.ROLL_L, Controls.ROLL_R]
@@ -133,13 +135,13 @@ func check(ok: bool, item: String) -> void:
 		print("SMOKE ok  ", item)
 
 # The boss core opened or closed. The game says so at the moment it happens, so no tick is missed.
-func on_core_opened(_foe: Dictionary) -> void:
+func on_core_opened(_foe: Boss) -> void:
 	core_open = true
 	if not gates.exposed:
 		gates.exposed = true
 		hold("exposed", SETTLE_SHORT)
 
-func on_core_closed(_foe: Dictionary) -> void:
+func on_core_closed(_foe: Boss) -> void:
 	core_open = false
 
 # Logs the game state and, when capturing, saves a PNG named `label` after `settle` real seconds.
@@ -253,7 +255,7 @@ func advance() -> void:
 func end_probe() -> void:
 	if not silent:
 		print("SMOKE balance  pilot=", Profile.find_key(profile), "  outcome=", game.mode, "  stage=", Stage.find_key(stage), "  t=", snappedf(game.mission_time, 1.0),
-			"  hull=", snappedf(game.hull, 0.01), "  kills=", game.kills, "  boss=", game.enemies.map(func(e): return snappedf(e.hp, 1.0)),
+			"  hull=", snappedf(game.hull, 0.01), "  kills=", game.kills, "  boss=", game.enemies.map(func(e: Foe): return snappedf(e.hp, 1.0)),
 			"  hits=", game.stats.hits, "  fired=", game.stats.fired, "  exposures=", game.stats.exposures)
 	check(game.mode == PROBE_OUTCOME[profile], "pilot %s ends in %s (got %s)" % [Profile.find_key(profile), PROBE_OUTCOME[profile], game.mode])
 	done()
@@ -343,19 +345,20 @@ func run_stage() -> void:
 				check(game.evolved and game.kills == game.MISSION_SIZE, "eliminations and evolution")
 				check(game.hull > 0.3, "hull survived the swarm")
 				marks.boss = game.mission_time
-				boss_start_hp = game.enemies[0].hp
+				var boss: Boss = game.current_boss()
+				boss_start_hp = boss.hp
 				hold("boss", SETTLE_SHORT)
 				go(Stage.BOSS)
 		Stage.BOSS:
-			var boss = game.enemies[0] if not game.enemies.is_empty() else {}
-			if not boss.is_empty():
-				if boss.mode == "tele" and not gates.tele:
+			var boss: Boss = game.current_boss()
+			if boss:
+				if boss.state == Boss.State.TELEGRAPH and not gates.tele:
 					gates.tele = true
 					sample("boss")
-				if boss.mode != "enter" and not gates.armor:
+				if boss.state != Boss.State.ENTER and not gates.armor:
 					gates.armor = true
 					check(boss.hp >= boss_start_hp - 120.0 and not core_open and game.stats.deflected > 0, "armor deflects fire hp=%s start=%s deflected=%s" % [boss.hp, boss_start_hp, game.stats.deflected])
-				if boss.mode != "enter" and not gates.boss_close and not game.cockpit \
+				if boss.state != Boss.State.ENTER and not gates.boss_close and not game.cockpit \
 						and boss.node.position.distance_to(game.pilot.position) < 135.0:
 					gates.boss_close = true
 					hold("boss-close", SETTLE_SHORT)
@@ -368,7 +371,8 @@ func run_stage() -> void:
 			if game.mode == "victory":
 				var stats: Dictionary = game.stats
 				check(game.hull > 0.0 and game.enemies.is_empty(), "victory")
-				check(stats.exposures >= 3 and stats.ruptures == 2, "three exposed plates")
+				var plates := Boss.stages.size()
+				check(stats.exposures >= plates and stats.ruptures == plates - 1, "all %d plates exposed" % plates)
 				check(stats.telegraphs >= 8, "telegraphed attacks")
 				var total: float = game.mission_time
 				check(total >= 100.0 and total <= 420.0, "mission lasts minutes: " + str(snappedf(total, 1.0)) + "s")
@@ -392,7 +396,7 @@ func run_stage() -> void:
 			go(Stage.IDLE)
 		Stage.IDLE:
 			if stage_ticks % 600 == 0:
-				print("SMOKE idle t=", snappedf(game.mission_time,1.0), " phase=", game.phase, " hull=", snappedf(game.hull,0.01), " shield=", snappedf(game.flight.shield,0.01), " enemies=", game.enemies.size(), " leg=", game.leg, " autos=", game.stats.auto_scans, " fired=", game.stats.fired, " hits=", game.stats.hits, " vel=", game.flight.velocity.length(), " hp=", game.enemies.map(func(e): return snappedf(e.hp,0.1)))
+				print("SMOKE idle t=", snappedf(game.mission_time,1.0), " phase=", game.phase, " hull=", snappedf(game.hull,0.01), " shield=", snappedf(game.flight.shield,0.01), " enemies=", game.enemies.size(), " leg=", game.leg, " autos=", game.stats.auto_scans, " fired=", game.stats.fired, " hits=", game.stats.hits, " vel=", game.flight.velocity.length(), " hp=", game.enemies.map(func(e: Foe): return snappedf(e.hp,0.1)))
 			if game.mode == "defeat":
 				check(game.hull == 0.0 and game.kills == 0, "defeat for a pilot who never acts")
 				check(game.stats.auto_scans >= 1 and game.stats.guided >= 1, "stalled pilot is guided then carried to the gate")
@@ -448,15 +452,15 @@ func strafe(world_dir: Vector3, amount := 1.0) -> void:
 # since the last tick. This is deliberately not the game's own intercept(), so a change to the
 # game's lead math shows up as missed shots instead of moving the pilot's aim with it.
 func observe_foes() -> void:
-	for foe in game.enemies:
-		var node: Node3D = foe.node
+	for foe: Foe in game.enemies:
+		var node := foe.node
 		var id := node.get_instance_id()
 		if seen.has(id):
 			seen_velocity[id] = (node.position - seen[id]) / DT
 		seen[id] = node.position
 
-func lead_at(foe: Dictionary) -> Vector3:
-	var node: Node3D = foe.node
+func lead_at(foe: Foe) -> Vector3:
+	var node := foe.node
 	var velocity: Vector3 = seen_velocity.get(node.get_instance_id(), Vector3.ZERO)
 	var diff: Vector3 = node.position - game.pilot.position
 	var a: float = game.SHOT_SPEED * game.SHOT_SPEED - velocity.length_squared()
@@ -505,8 +509,8 @@ func fight() -> void:
 		press(Controls.FIRE)
 		return
 	want_power(Power.Mode.WEAPONS)
-	var foe: Dictionary = game.target if not game.target.is_empty() else game.nearest_target(true)
-	if foe.is_empty():
+	var foe: Foe = game.target if game.target else game.nearest_target(true)
+	if not foe:
 		return
 	var error := steer_at(lead_at(foe))
 	var dist: float = foe.node.position.distance_to(game.pilot.position)
@@ -522,15 +526,13 @@ func fight_boss() -> void:
 	if profile == Profile.LAZY:
 		fight()
 		return
-	var boss: Dictionary = {}
-	for foe in game.enemies:
-		if foe.boss: boss = foe
-	if boss.is_empty():
+	var boss: Boss = game.current_boss()
+	if not boss:
 		return
 	want_power(Power.Mode.WEAPONS if core_open else Power.Mode.SHIELDS)
 	var error := steer_at(lead_at(boss) if core_open else boss.node.position)
 	var dist: float = boss.node.position.distance_to(game.pilot.position)
-	if error < 0.1 and (core_open or boss.mode == "enter"):
+	if error < 0.1 and (core_open or boss.state == Boss.State.ENTER):
 		press(Controls.FIRE)
 	if dist > 175.0:
 		press(Controls.AHEAD)

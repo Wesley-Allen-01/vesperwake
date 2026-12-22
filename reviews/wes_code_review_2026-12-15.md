@@ -58,7 +58,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 | ID | Title | Severity | Confidence | Lenses | Primary location | Status | Issue |
 |---|---|---|---|---|---|---|---|
-| WCR-001 | One untyped Dictionary is the enemy record for fighters and the boss | high | Confirmed | IT, IS, SV | main.gd:762 | open | #13 |
+| WCR-001 | One untyped Dictionary is the enemy record for fighters and the boss | high | Confirmed | IT, IS, SV | main.gd:762 | fixed (PR #36) | #13 |
 | WCR-002 | `hud_data()` is a 35-key Dictionary read through defaulting accessors, and its keys have drifted | high | Confirmed | IT, SO | main.gd:1261 | open | #18 |
 | WCR-003 | The HUD finds new messages by comparing strings, so a repeated message is never shown | high | Confirmed | IE, SV | ui/hud.gd:178 | fixed (PR #24) | #11 |
 | WCR-004 | `locked` outlives its target, so the next wave is auto-locked | high | Confirmed | IS | main.gd:557 | fixed (PR #30) | #8 |
@@ -72,27 +72,27 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-012 | Per-ship "art" Dictionary is an untyped record shared across files | medium | Confirmed | IT | art/models.gd:44 | fixed (PR #35) | #15 |
 | WCR-013 | Bolts, sparks, obstacles, stats and beacons are anonymous Dictionaries | medium | Confirmed | IT | main.gd:1148 | open | #21 |
 | WCR-014 | Game flow is an implicit string state machine over `mode`, `phase`, `options_from` | medium | Likely | IS, SE | main.gd:273 | open | #19 |
-| WCR-015 | Boss state is stored twice: string `mode` plus `exposed`, `dying`, `ending` | medium | Confirmed | IS, SE | main.gd:1031 | open | #13 |
+| WCR-015 | Boss state is stored twice: string `mode` plus `exposed`, `dying`, `ending` | medium | Confirmed | IS, SE | main.gd:1031 | fixed (PR #36) | #13 |
 | WCR-016 | Beacon and leg progress is eight loose fields advanced together by hand | medium | Confirmed | IS | main.gd:89 | open | #20 |
 | WCR-017 | Settings state is spread over several fields and `choose()` dispatches by row index | medium | Confirmed | IS, SE, SS, SV | main.gd:290 | open | #19 |
-| WCR-018 | Boss plates, waves and stage counts are parallel tables and magic integers | medium | Confirmed | IS, SE, SS | main.gd:20 | open | #13 |
+| WCR-018 | Boss plates, waves and stage counts are parallel tables and magic integers | medium | Confirmed | IS, SE, SS | main.gd:20 | fixed (PR #36) | #13 |
 | WCR-019 | Off-screen or absent screen position is encoded as `Vector2(-1,-1)` | medium | Confirmed | SV, SS | main.gd:1256 | open | #18 |
 | WCR-020 | `next_wave` and `gate_timer` use -1.0 to mean "not scheduled" | medium | Confirmed | SV | main.gd:86 | open | #20 |
 | WCR-021 | Power presets depend on ordinals and display abbreviations | medium | Confirmed | SE, SS | main.gd:24 | open | #2 |
 | WCR-022 | Flight action names are repeated strings across controls, main and smoke | medium | Confirmed | SE | gameplay/controls.gd:5 | fixed (PR #37) | #14 |
 | WCR-023 | Ship kind tags are repeated strings, and an invalid kind builds an empty node | medium | Confirmed | SE, SO | art/models.gd:25 | fixed (PR #35) | #15 |
-| WCR-024 | Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim` | medium | Confirmed | SE | main.gd:909 | open | #13 |
-| WCR-025 | Boss attack properties are spread across keyed lookups by attack name | medium | Confirmed | SE, SS | main.gd:941 | open | #13 |
+| WCR-024 | Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim` | medium | Confirmed | SE | main.gd:909 | fixed (PR #36) | #13 |
+| WCR-025 | Boss attack properties are spread across keyed lookups by attack name | medium | Confirmed | SE, SS | main.gd:941 | fixed (PR #36) | #13 |
 | WCR-026 | Sound cue and phase typos are dropped silently | medium | Confirmed | SE, SO | sound/score.gd:135 | fixed (PR #39) | #16 |
 | WCR-027 | Smoke stages accept unchecked transition names | medium | Confirmed | SE | gameplay/smoke.gd:75 | fixed (PR #26) | #12 |
 | WCR-028 | Menu and rebind prompts repeat the input definitions | medium | Confirmed | SS | ui/hud.gd:688 | fixed (PR #25) | #10 |
 | WCR-029 | The Veil Gate identity is tied to the third beacon | medium | Confirmed | SS | main.gd:219 | open | #20 |
 | WCR-030 | Swarm total, wave schedule and formation encode the encounter separately | medium | Confirmed | SS | main.gd:746 | open | #20 |
-| WCR-031 | Fighter aim-freeze cutoff 0.34 is written three times | medium | Confirmed | SS | main.gd:918 | open | #13 |
-| WCR-032 | Boss aim-freeze cutoff 0.4 is written three times | medium | Confirmed | SS | main.gd:985 | open | #13 |
-| WCR-033 | Fighter lead prediction repeats the bolt speed | medium | Confirmed | SS | main.gd:817 | open | #13 |
-| WCR-034 | Boss lance follow-up shots repeat the opening shot's tuning | medium | Confirmed | SS | main.gd:957 | open | #13 |
-| WCR-035 | Curtain centering uses a lane center separate from the lane count | medium | Confirmed | SS | main.gd:1014 | open | #13 |
+| WCR-031 | Fighter aim-freeze cutoff 0.34 is written three times | medium | Confirmed | SS | main.gd:918 | fixed (PR #36) | #13 |
+| WCR-032 | Boss aim-freeze cutoff 0.4 is written three times | medium | Confirmed | SS | main.gd:985 | fixed (PR #36) | #13 |
+| WCR-033 | Fighter lead prediction repeats the bolt speed | medium | Confirmed | SS | main.gd:817 | fixed (PR #36) | #13 |
+| WCR-034 | Boss lance follow-up shots repeat the opening shot's tuning | medium | Confirmed | SS | main.gd:957 | fixed (PR #36) | #13 |
+| WCR-035 | Curtain centering uses a lane center separate from the lane count | medium | Confirmed | SS | main.gd:1014 | fixed (PR #36) | #13 |
 | WCR-036 | Evade duration and cost each have two sources | medium | Confirmed | SS | main.gd:432 | open | #2 |
 | WCR-037 | Target and waypoint projection repeat the edge policy in main and HUD | medium | Confirmed | SS | main.gd:1262 | open | #18 |
 | WCR-038 | Beacon core visibility depends on child order | medium | Confirmed | SS | main.gd:720 | open | #20 |
@@ -112,11 +112,11 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-052 | Flight and resource checks stop at control toggles | medium | Confirmed | CT | main.gd:540 | open | #2 |
 | WCR-053 | Collision and obstacle contracts lack boundary tests | medium | Confirmed | CT | main.gd:609 | open | #21 |
 | WCR-054 | Survey checks omit scan boundaries and fallback timing | medium | Confirmed | CT | main.gd:664 | open | #20 |
-| WCR-055 | Target ranking and predictive aim have no independent oracle | medium | Confirmed | CT | main.gd:1109 | open | #13 |
+| WCR-055 | Target ranking and predictive aim have no independent oracle | medium | Confirmed | CT | main.gd:1109 | fixed (PR #36) | #13 |
 | WCR-056 | Projectile sweep, expiry and removal order are untested | medium | Confirmed | CT | main.gd:1150 | open | #21 |
 | WCR-057 | Wave pacing and symbiosis are checked only at boss entry | medium | Confirmed | CT | main.gd:643 | open | #20 |
-| WCR-058 | Fighter attacks and evasion lack behavior-level tests | medium | Confirmed | CT | main.gd:900 | open | #13 |
-| WCR-059 | Boss tests count milestones but not individual attack and armor rules | medium | Confirmed | CT | main.gd:1047 | open | #13 |
+| WCR-058 | Fighter attacks and evasion lack behavior-level tests | medium | Confirmed | CT | main.gd:900 | fixed (PR #36) | #13 |
+| WCR-059 | Boss tests count milestones but not individual attack and armor rules | medium | Confirmed | CT | main.gd:1047 | fixed (PR #36) | #13 |
 | WCR-060 | Retry and replay are checked before stale state can show | medium | Confirmed | CT | main.gd:441 | fixed (PR #31) | #9 |
 | WCR-061 | Unknown or alternate smoke pilot profiles pass on either outcome | medium | Confirmed | CT, SE | gameplay/smoke.gd:149 | fixed (PR #26) | #12 |
 | WCR-062 | HUD projection and layout have no geometric or visual assertions | medium | Confirmed | CT | ui/hud.gd:974 | open | #18 |
@@ -163,7 +163,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-103 | Ship mesh helpers expose topology and callback options with no callers | low | Confirmed | SO | art/ships/mesh_kit.gd:81 | fixed (PR #38) | #17 |
 | WCR-104 | Impossible survey states silently skip beacon work | low | Confirmed | SO | main.gd:219 | open | #20 |
 | WCR-105 | Input treats menu rows as possibly absent in valid menu modes | low | Confirmed | SO | main.gd:394 | open | #19 |
-| WCR-106 | Boss death cleanup guards a telegraph line that must exist | low | Confirmed | SO | main.gd:1099 | open | #13 |
+| WCR-106 | Boss death cleanup guards a telegraph line that must exist | low | Confirmed | SO | main.gd:1099 | fixed (PR #36) | #13 |
 | WCR-107 | Audio setup probes for types fixed by the project | low | Confirmed | SO | sound/score.gd:172 | fixed (PR #27) | #7 |
 | WCR-108 | Offline filter sweep silently falls back to a static filter | low | Confirmed | SO | sound/tools/dsp.py:36 | fixed (PR #38) | #17 |
 | WCR-109 | Pad voicing contains a permanently disabled alternate (`if False`) | low | Confirmed | SO | sound/tools/music.py:102 | fixed (PR #38) | #17 |
@@ -179,7 +179,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-001: One untyped Dictionary is the enemy record for fighters and the boss
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: high
 - Confidence: Confirmed
@@ -430,7 +430,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-015: Boss state is stored twice: string `mode` plus `exposed`, `dying`, `ending`
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -483,7 +483,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-018: Boss plates, waves and stage counts are parallel tables and magic integers
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -590,7 +590,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-024: Fighter AI treats any non-`idle` state as aiming; the HUD requires `aim`
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -606,7 +606,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-025: Boss attack properties are spread across keyed lookups by attack name
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -708,7 +708,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-031: Fighter aim-freeze cutoff 0.34 is written three times
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -724,7 +724,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-032: Boss aim-freeze cutoff 0.4 is written three times
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -740,7 +740,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-033: Fighter lead prediction repeats the bolt speed
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -756,7 +756,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-034: Boss lance follow-up shots repeat the opening shot's tuning
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -772,7 +772,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-035: Curtain centering uses a lane center separate from the lane count
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -1109,7 +1109,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-055: Target ranking and predictive aim have no independent oracle
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -1157,7 +1157,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-058: Fighter attacks and evasion lack behavior-level tests
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -1173,7 +1173,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-059: Boss tests count milestones but not individual attack and armor rules
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: medium
 - Confidence: Confirmed
@@ -1932,7 +1932,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-106: Boss death cleanup guards a telegraph line that must exist
 
-- Status: open
+- Status: fixed (PR #36)
 - Issue: #13
 - Severity: low
 - Confidence: Confirmed

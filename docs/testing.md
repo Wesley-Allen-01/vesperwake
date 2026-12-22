@@ -21,7 +21,7 @@ scripts/test --quick    # skip the mission smoke test
 scripts/test --audio    # also run the native audio fixture (slow, see below)
 ```
 
-It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`, or `FAILED: <names>` and exit code 1. A `SCRIPT ERROR` or `Parse Error` in any Godot log also counts as a failure.
+It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`, or `FAILED: <names>` and exit code 1. The game and Godot suites also fail on a `SCRIPT ERROR` or `Parse Error` in the log. The isolated enemy type check handles its own expected diagnostics as described below.
 
 ## Run one suite
 
@@ -29,6 +29,8 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 | --- | --- | --- |
 | flight | `scripts/godot --headless --script res://tests/flight/flight_test.gd` | The flight module: tuning presets, settling, power cycle, evade, reset. |
 | aim | `scripts/godot --headless --script res://tests/aim/aim_test.gd` | Predictive aiming. With a locked, moving target, the HUD lead marker sits ahead of the target's motion. Reversing the lead offset in `intercept()` fails it. It also checks that killing the locked target releases the lock, so the next wave is not auto-locked. |
+| enemy-types | `python3 tests/combat/check_enemy_types.py` | Checks enemy fields and methods at parse time in the model, game and smoke pilot. |
+| combat | `scripts/godot --headless --script res://tests/combat/combat_test.gd` | Characterizes target ranking, lead, snap cones, fighter roles and evasion, boss attack cycles, plate damage, resealing and collapse. Also tests a fourth plate, invalid curtain widths, charges without tracking time and startup rejection of an empty stage list. |
 | controls | `scripts/godot --headless --script res://tests/controls/controls_test.gd` | Binding capture and storage against an isolated config file: keys, mouse buttons, both stick directions and triggers, the 0.8 stick threshold, cancel and ignored input, duplicate swaps, the B boost fallback, Defaults, labels and fallbacks, the save and reload round trip, and loading `tests/controls/fixtures/legacy_flight.cfg`, written by the original controls module. |
 | input-routing | `scripts/godot --headless --script res://tests/controls/input_routing_test.gd` | Real input events (keys, mouse, pad buttons, sticks, triggers) into the running game: held and discrete actions with default and remapped bindings, rebinding through the pause menu and controls panel, page wrap, HUD labels, and restart from the saved file. Uses a temporary config; fails if the owner's `flight.cfg` changes. |
 | restart | `scripts/godot --headless --script res://tests/restart/restart_test.gd` | Dirty restart: evolve, fight, lock, announce and burn rng, then Restart mission and return to title. The first frame and first shot must match a fresh launch, including ship art, rng, gun side and message. |
@@ -47,6 +49,12 @@ It prints one `== name: pass` or `== name: FAIL` line per suite, then `ALL PASS`
 
 Exit behavior: Godot suites call `quit(1)` on failure and the game flags quit with 1. Python suites exit 1 on failure. Headless runs print `ObjectDB instances were leaked` at exit. That is expected and does not affect the exit code.
 
+### Enemy type checks
+
+Godot 4.8 accepts some unknown members by default and can exit zero after a parse error. The `enemy-types` suite runs `scripts/godot --headless --check-only` in a fresh temporary project. It copies all Git-tracked GDScript sources so preloads can cross directories. Stage new script dependencies with Git before running this check. It treats unsafe property and method access as errors there. It never reads or writes the checkout’s `override.cfg`. In the copy, the smoke pilot’s `game` is typed as the real main script so chained enemy accesses are checked even though the pilot also accepts a fake game in tests.
+
+The suite first requires Godot to diagnose deliberate mistakes on `Foe`, `Boss.Attack` and `Boss.Stage`. It checks all three enemy model files without exemptions. In the two consumers it ignores only unsafe accesses on `Variant`, `InputEvent`, `Resource` and `Node` from dynamic game services. Keep enemy references typed, and add new production consumers to `CONSUMERS`. If Godot’s diagnostic format changes, inspect the probe output before updating the check.
+
 ### Smoke pilot options
 
 ```sh
@@ -61,7 +69,7 @@ An unknown `--pilot=` value prints the accepted names, `SMOKE FAIL`, and exits 1
 
 1. Put the file in `tests/<area>/<name>_test.gd`, `extends SceneTree`, with the `check()` helper, a final `quit(1 if failures > 0 else 0)`, and a header comment holding the run command.
 2. To drive the game, instantiate `res://main.tscn`, call `set_physics_process(false)`, add it to `root` in `_initialize()`, and start the checks from the first `_process` call. Step with `game.step(1.0 / 60.0)`. See `tests/aim/aim_test.gd`.
-3. Assert through public output: input actions, `hud_data()`, end screens and signals. Avoid enemy and boss dictionary fields, so a storage refactor does not break the test.
+3. Assert gameplay through input actions, `hud_data()`, end screens, signals and visible effects. Seed positions and velocities as needed. Avoid assertions on internal enemy state or AI timers.
 4. Add the suite to `scripts/test` and to the table above.
 5. Prove it can fail: break the behavior it protects, confirm a nonzero exit, and restore the code.
 

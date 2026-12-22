@@ -46,6 +46,8 @@ godot_run() {
 
 run flight godot_run --script res://tests/flight/flight_test.gd
 run aim godot_run --script res://tests/aim/aim_test.gd
+run enemy-types python3 tests/combat/check_enemy_types.py
+run combat godot_run --script res://tests/combat/combat_test.gd
 run controls godot_run --script res://tests/controls/controls_test.gd
 run input-routing godot_run --script res://tests/controls/input_routing_test.gd
 run restart godot_run --script res://tests/restart/restart_test.gd

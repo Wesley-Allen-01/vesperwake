@@ -108,19 +108,19 @@ func checkpoints() -> void:
 	pilot.silent = true
 	pilot.game = FakeGame.new()
 	pilot.capture_dir = "/unused"
-	pilot.on_core_opened({})
+	pilot.on_core_opened(null)
 	check(pilot.core_open and pilot.gates.exposed and pilot.pending == "exposed" and pilot.captures == 1,
 		"first core opening starts exactly one capture")
 	pilot.wait = 0
-	pilot.on_core_closed({})
+	pilot.on_core_closed(null)
 	check(not pilot.core_open, "core close is seen")
-	pilot.on_core_opened({})
+	pilot.on_core_opened(null)
 	check(pilot.core_open and pilot.captures == 1 and pilot.queued.is_empty(),
 		"a second opening starts no capture and queues none")
 	pilot.go(Smoke.Stage.REPLAY)
 	check(not pilot.gates.exposed and not pilot.core_open, "replay clears the one-shot checkpoints")
 	pilot.wait = 0
-	pilot.on_core_opened({})
+	pilot.on_core_opened(null)
 	check(pilot.captures == 2, "the replay's first opening is captured again")
 	pilot = fresh()
 	pilot.capture_dir = "/unused"
