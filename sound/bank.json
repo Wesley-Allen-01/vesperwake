@@ -1,0 +1,62 @@
+{
+  "bpm": 128,
+  "stems": {
+    "pad": "pad.ogg",
+    "air": "air.ogg",
+    "bells": "bells.ogg",
+    "pulse": "pulse.ogg",
+    "drums": "drums.ogg",
+    "bass": "bass.ogg",
+    "arp": "arp.ogg",
+    "strings": "strings.ogg",
+    "brass": "brass.ogg",
+    "boss_drone": "boss_drone.ogg",
+    "boss_choir": "boss_choir.ogg",
+    "boss_drums": "boss_drums.ogg"
+  },
+  "stingers": {
+    "victory": "victory.ogg",
+    "defeat": "defeat.ogg"
+  },
+  "cues": {
+    "shot": [
+      "sfx_shot_0.wav",
+      "sfx_shot_1.wav",
+      "sfx_shot_2.wav"
+    ],
+    "enemy_shot": [
+      "sfx_enemy_shot_0.wav",
+      "sfx_enemy_shot_1.wav",
+      "sfx_enemy_shot_2.wav"
+    ],
+    "hit": [
+      "sfx_hit_0.wav",
+      "sfx_hit_1.wav",
+      "sfx_hit_2.wav"
+    ],
+    "kill": [
+      "sfx_kill_0.wav",
+      "sfx_kill_1.wav",
+      "sfx_kill_2.wav"
+    ],
+    "boost": [
+      "sfx_boost.wav"
+    ],
+    "evolve": [
+      "sfx_evolve.wav"
+    ],
+    "damage": [
+      "sfx_damage_0.wav",
+      "sfx_damage_1.wav"
+    ],
+    "boss": [
+      "sfx_boss.wav"
+    ],
+    "launch": [
+      "sfx_launch.wav"
+    ],
+    "ui": [
+      "sfx_ui.wav"
+    ]
+  }
+}

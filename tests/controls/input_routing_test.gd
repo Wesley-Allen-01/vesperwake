@@ -161,7 +161,7 @@ func discrete_defaults() -> void:
 	tap(key(KEY_R), key(KEY_R, false))
 	check(hud("power") != power, "discrete: R cycles power")
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	step(0.5)
 	check(not hud("locked"), "discrete: no lock before the key")
 	tap(key(KEY_TAB), key(KEY_TAB, false))
@@ -348,7 +348,7 @@ func friendly_bolts() -> int:
 # follow the remap (Fire is on J here and the left mouse button no longer fires).
 func pilot_under_remaps() -> void:
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	step(0.5)
 	var pilot := Smoke.new()
 	pilot.silent = true

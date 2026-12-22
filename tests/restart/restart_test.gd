@@ -71,7 +71,7 @@ func dirty() -> void:
 	game.action_pressed("view")
 	step(3.0)
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	game.action_pressed("target")
 	Input.action_press("fire")
 	step(0.7)

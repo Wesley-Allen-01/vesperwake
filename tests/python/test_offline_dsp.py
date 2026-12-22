@@ -71,6 +71,7 @@ class OfflineDspTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tools = Path(tmp) / "tools"
             shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copy2(TOOLS.parent / "bank.json", Path(tmp) / "bank.json")
             result = subprocess.run([sys.executable, tools / "music.py", "victroy"],
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)

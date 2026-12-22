@@ -7,6 +7,7 @@ const MenuNav = preload("res://gameplay/menu_nav.gd")
 const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
+const ScoreCatalog = preload("res://sound/score_catalog.gd")
 const Power = preload("res://gameplay/power.gd")
 const Models = preload("res://art/models.gd")
 
@@ -136,7 +137,7 @@ func load_flight(name: String) -> Flight:
 		tuning = load("res://gameplay/handling/flight_%s.tres" % name)
 	print("HANDLING ", name)
 	var f := Flight.new(tuning)
-	f.boost_started.connect(func(): cue("boost"))
+	f.boost_started.connect(func(): cue(ScoreCatalog.Cue.BOOST))
 	return f
 
 func _ready() -> void:
@@ -337,9 +338,12 @@ func new_ships_for_views() -> Array[Node3D]:
 func animate(node: Node3D, thrust: float, bonded: bool) -> void:
 	models.animate_ship(node, thrust, bonded, clock)
 
-func cue(kind: String, pos := Vector3.INF) -> void:
+func cue(kind: ScoreCatalog.Cue) -> void:
+	cue_at(kind, pilot.position)
+
+func cue_at(kind: ScoreCatalog.Cue, pos: Vector3) -> void:
 	if score:
-		score.play_fx(kind, pilot.position if not pos.is_finite() else pos)
+		score.play_fx(kind, pos)
 
 func announce(text: String, duration := 3.5) -> void:
 	message = text
@@ -380,10 +384,10 @@ func set_mode(next: String) -> void:
 		world_paused = paused
 		world.process_mode = Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
 
-func change_phase(next: String) -> void:
-	phase = next
+func change_phase(next: ScoreCatalog.Phase) -> void:
+	phase = ScoreCatalog.Phase.find_key(next).to_lower()
 	phase_time = 0.0
-	set_mode(next)
+	set_mode(phase)
 	if score:
 		score.set_phase(next)
 
@@ -398,7 +402,7 @@ func choose(index: int) -> void:
 	var rows := menu_items()
 	if index < 0 or index >= rows.size() or controls.is_capturing():
 		return
-	cue("ui")
+	cue(ScoreCatalog.Cue.UI)
 	match mode:
 		"menu":
 			if index == 0: launch()
@@ -558,7 +562,7 @@ func action_pressed(action: StringName) -> void:
 			announce("Tracking target" if locked else "Manual tracking", 1.3)
 		Controls.DODGE:
 			if flight.try_evade(Input.get_axis(Controls.LEFT, Controls.RIGHT), Input.get_axis(Controls.DOWN, Controls.UP), pilot.basis):
-				cue("boost")
+				cue(ScoreCatalog.Cue.BOOST)
 
 func reset_scene() -> void:
 	for enemy in enemies:
@@ -593,7 +597,7 @@ func reset_scene() -> void:
 
 func enter_menu() -> void:
 	reset_scene()
-	change_phase("menu")
+	change_phase(ScoreCatalog.Phase.MENU)
 	update_camera(0.0)
 
 func launch() -> void:
@@ -603,7 +607,7 @@ func launch() -> void:
 		push_error("main.gd: cannot launch, a wingman could not be built")
 		return
 	reset_scene()
-	change_phase("flight")
+	change_phase(ScoreCatalog.Phase.FLIGHT)
 	flight.launch()
 	for side in [-1, 1]:
 		var ally := allies[0 if side < 0 else 1]
@@ -612,7 +616,7 @@ func launch() -> void:
 		ally.position = Vector3(side * 18.0, 4, -27)
 		wing.append(ally)
 	update_camera(0.0)
-	cue("launch")
+	cue(ScoreCatalog.Cue.LAUNCH)
 	announce("Kestrel flight, clear to launch.", 3.6)
 	place_beacon()
 	leg_start = pilot.position.distance_to(BEACONS[0].pos)
@@ -732,7 +736,7 @@ func mission(dt: float) -> void:
 			flight.shield = 1.0
 			hull = minf(1.0, hull + 0.34)
 			shake = 0.18
-			cue("evolve")
+			cue(ScoreCatalog.Cue.EVOLVE)
 			announce("Symbiosis complete. Twin pulse online.", 3.5)
 	if next_wave >= 0.0:
 		next_wave -= dt
@@ -750,7 +754,7 @@ func navigate(dt: float) -> void:
 			gate_timer = -1.0
 			beacon.visible = false
 			if spawn_wave(1):
-				change_phase("combat")
+				change_phase(ScoreCatalog.Phase.COMBAT)
 				announce("Contacts emerging. Kestrels, break formation.", 3.3)
 		return
 	if leg >= BEACONS.size():
@@ -779,7 +783,7 @@ func complete_leg(automatic: bool) -> void:
 	leg_time = 0.0
 	scan = 0.0
 	guide = false
-	cue("ui", beacon.position)
+	cue_at(ScoreCatalog.Cue.UI, beacon.position)
 	if leg < BEACONS.size():
 		var text := "%s charted. %s." % [name, BEACONS[leg].brief]
 		announce(("Angelus completed the scan. " if automatic else "") + text, 3.6)
@@ -790,7 +794,7 @@ func complete_leg(automatic: bool) -> void:
 		gate_timer = 3.8
 		beacon_beam.visible = false
 		fx.burst(BEACONS[2].pos, 34.0, Effects.SOLAR, true)
-		cue("boss")
+		cue(ScoreCatalog.Cue.BOSS)
 
 func pulse_beacon() -> void:
 	if not beacon.visible:
@@ -834,8 +838,8 @@ func spawn_wave(number: int) -> bool:
 		return false
 	wave = number
 	if boss:
-		change_phase("boss")
-		cue("boss")
+		change_phase(ScoreCatalog.Phase.BOSS)
+		cue(ScoreCatalog.Cue.BOSS)
 		announce("The brood heart emerges. Its armor is sealed. Read its tells.", 3.8)
 	for i in count:
 		var node := ships[i]
@@ -1023,7 +1027,7 @@ func fighter_shot(foe: Dictionary) -> void:
 			add_bolt(node.position, (dir + side * 0.055 * i).normalized(), true, 0.12, 112.0)
 	else:
 		add_bolt(node.position, dir, true, 0.15, 112.0)
-	cue("enemy_shot", node.position)
+	cue_at(ScoreCatalog.Cue.ENEMY_SHOT, node.position)
 
 func attack_time(kind: String, stage: int) -> float:
 	return {"lance":[1.35, 1.2, 1.05], "curtain":[1.6, 1.5, 1.4], "fan":[1.2, 1.1, 1.0]}[kind][stage]
@@ -1047,7 +1051,7 @@ func boss_brain(foe: Dictionary, dt: float) -> void:
 			foe.burst -= 1
 			foe.burst_t = 0.24
 			add_bolt(node.position, node.position.direction_to(foe.point), true, 0.24, 150.0, 1.7)
-			cue("enemy_shot", node.position)
+			cue_at(ScoreCatalog.Cue.ENEMY_SHOT, node.position)
 	match foe.mode:
 		"enter":
 			if foe.mode_t <= 0.0:
@@ -1109,7 +1113,7 @@ func fire_boss(foe: Dictionary) -> void:
 			var side := dir.cross(Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT).normalized()
 			for i in range(-2, 3):
 				add_bolt(node.position, (dir + side * 0.05 * i).normalized(), true, 0.12, speed)
-	cue("enemy_shot", node.position)
+	cue_at(ScoreCatalog.Cue.ENEMY_SHOT, node.position)
 	hide_line(foe)
 	foe.step += 1
 	foe.mode = "recover"
@@ -1121,7 +1125,7 @@ func open_core(foe: Dictionary) -> void:
 	foe.mode_t = EXPOSURE[foe.stage]
 	stats.exposures += 1
 	fx.burst(foe.node.position, 12.0, Effects.BLOOM, true)
-	cue("boss", foe.node.position)
+	cue_at(ScoreCatalog.Cue.BOSS, foe.node.position)
 	announce("Armor venting. The core is open. Fire!", 3.0)
 	core_opened.emit(foe)
 
@@ -1144,7 +1148,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 		return
 	foe.hp -= amount
 	fx.burst(pos, 1.7, Effects.BLOOM)
-	cue("hit", pos)
+	cue_at(ScoreCatalog.Cue.HIT, pos)
 	if foe.hp > floor_hp:
 		return
 	foe.hp = floor_hp
@@ -1161,7 +1165,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 		ending = foe.dying
 		locked = false
 		target = {}
-		cue("kill", foe.node.position)
+		cue_at(ScoreCatalog.Cue.KILL, foe.node.position)
 		announce("The brood heart is collapsing!", 4.0)
 		return
 	foe.stage += 1
@@ -1170,7 +1174,7 @@ func hit_boss(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	foe.step = 0
 	stats.ruptures += 1
 	shake = 0.3
-	cue("kill", foe.node.position)
+	cue_at(ScoreCatalog.Cue.KILL, foe.node.position)
 	announce("Armor plate shattered! The heart is enraged.", 3.2)
 
 func dying(foe: Dictionary, dt: float) -> void:
@@ -1185,11 +1189,11 @@ func dying(foe: Dictionary, dt: float) -> void:
 		var burst_pos: Vector3 = node.position + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 9.0
 		fx.burst(burst_pos, 9.0, Effects.SOLAR, true)
 		shake = maxf(shake, 0.2)
-		cue("kill", burst_pos)
+		cue_at(ScoreCatalog.Cue.KILL, burst_pos)
 	if foe.dying <= 0.0:
 		fx.burst(node.position, 40.0, Effects.SOLAR, true)
 		ending = 0.0
-		cue("kill", node.position)
+		cue_at(ScoreCatalog.Cue.KILL, node.position)
 		if foe.line:
 			foe.line.queue_free()
 		node.queue_free()
@@ -1230,7 +1234,7 @@ func shoot() -> void:
 	for side in ([-1, 1] if evolved else [barrel]):
 		var origin := pilot.to_global(Vector3(2.35 * side, -0.32, -2.2))
 		add_bolt(origin, origin.direction_to(destination), false, 3.8 if evolved else 4.0)
-	cue("shot")
+	cue(ScoreCatalog.Cue.SHOT)
 
 func add_bolt(pos: Vector3, dir: Vector3, hostile: bool, amount: float, speed := SHOT_SPEED, size := 1.0) -> void:
 	var node := fx.bolt(pos, dir, hostile, evolved)
@@ -1273,11 +1277,11 @@ func hit(foe: Dictionary, amount: float, pos: Vector3) -> void:
 	foe.hp -= amount
 	fx.burst(pos, 1.45, Effects.ICE)
 	if foe.hp > 0.0:
-		cue("hit", pos)
+		cue_at(ScoreCatalog.Cue.HIT, pos)
 		return
 	var origin: Vector3 = foe.node.position
 	fx.burst(origin, 6.0, Effects.SOLAR, true)
-	cue("kill", origin)
+	cue_at(ScoreCatalog.Cue.KILL, origin)
 	if target == foe:
 		target = {}
 		locked = false
@@ -1309,7 +1313,7 @@ func damage(amount: float) -> void:
 	stats.hits += 1
 	hurt = 3.4
 	shake = 0.58
-	cue("damage")
+	cue(ScoreCatalog.Cue.DAMAGE)
 	amount *= flight.tuning.damage_taken_scale[flight.power]
 	var absorbed := minf(flight.shield, amount)
 	flight.shield -= absorbed
@@ -1320,11 +1324,11 @@ func finish(won: bool) -> void:
 	locked = false
 	message_time = 0.0
 	if not won:
-		cue("kill")
+		cue(ScoreCatalog.Cue.KILL)
 		exterior.visible = false
 		cockpit_view.visible = false
 		fx.burst(pilot.position, 4.5, Effects.SOLAR, true)
-	change_phase("victory" if won else "defeat")
+	change_phase(ScoreCatalog.Phase.VICTORY if won else ScoreCatalog.Phase.DEFEAT)
 
 func update_camera(dt: float) -> void:
 	speed_blur.visible = controls.settings.blur and flight.boosting and flying()

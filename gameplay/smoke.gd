@@ -51,7 +51,7 @@ class Gates:
 	var boss_cockpit := false
 
 var game
-var capture_dir := ""
+var capture_dir: String
 var benchmark := false
 # Tests set this to keep the pilot quiet. The pilot still counts failures and asks the game to quit.
 var silent := false
@@ -59,11 +59,12 @@ var stage := Stage.MENU
 var style := Style.RELEASED
 var wait := 0
 var wait_until := 0
-var pending := ""
+var pending: String
 var queued := []
 var previous := 0
 var samples := []
-var sampling := ""
+var sampling: String
+var is_sampling := false
 var warmup := 0
 var peak_enemies := 0
 var peak_bolts := 0
@@ -148,7 +149,7 @@ func hold(label: String, settle: float) -> void:
 		print("SMOKE state  ", label, "  t=", snappedf(game.mission_time,0.01), "  hull=", snappedf(game.hull,0.01),
 			"  shield=", snappedf(game.flight.shield,0.01), "  kills=", game.kills)
 	if capture_dir.is_empty(): return
-	if sampling != "" or wait > 0:
+	if is_sampling or wait > 0:
 		queued.append([label, settle])
 		return
 	begin_capture(label, settle)
@@ -176,6 +177,7 @@ func go(next: Stage) -> void:
 func sample(label: String) -> void:
 	if not benchmark or label in completed: return
 	sampling = label
+	is_sampling = true
 	warmup = 24
 	samples.clear()
 	peak_enemies = 0
@@ -206,7 +208,7 @@ func record() -> void:
 		" triangles=",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 		" peak_bolts=",peak_bolts, " peak_enemies=",peak_enemies, " vsync=", DisplayServer.window_get_vsync_mode())
 	completed.append(sampling)
-	sampling = ""
+	is_sampling = false
 	if not queued.is_empty():
 		var next: Array = queued.pop_front()
 		begin_capture(next[0], next[1])
@@ -226,7 +228,7 @@ func tick(_dt: float) -> void:
 				var next: Array = queued.pop_front()
 				begin_capture(next[0], next[1])
 		return
-	if sampling != "":
+	if is_sampling:
 		record()
 		advance()
 		return
@@ -239,9 +241,9 @@ func tick(_dt: float) -> void:
 			return
 		run_stage()
 		if stage == Stage.DONE: return
-		if wait > 0 or sampling != "": return
+		if wait > 0 or is_sampling: return
 		advance()
-		if wait > 0 or sampling != "": return
+		if wait > 0 or is_sampling: return
 
 func advance() -> void:
 	drive()
@@ -399,10 +401,10 @@ func run_stage() -> void:
 		Stage.RETRY:
 			game.choose(0)
 			check(game.mode == "flight" and game.hull == 1.0 and game.enemies.is_empty() and game.leg == 0 and not game.guide, "retry")
-			check(game.message != "", "the retried run has a launch message")
+			check(not game.message.is_empty(), "the retried run has a launch message")
 			game.back()
 			game.choose(3)
-			check(game.mode == "menu" and game.message == "" and game.message_time == 0.0, "return to title clears the last message")
+			check(game.mode == "menu" and game.message.is_empty() and game.message_time == 0.0, "return to title clears the last message")
 			done()
 		_:
 			check(false, "pilot stage has no handler: " + str(stage))
