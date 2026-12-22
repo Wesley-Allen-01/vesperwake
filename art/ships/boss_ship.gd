@@ -1,17 +1,19 @@
-extends RefCounted
+extends "res://art/ships/ship_art.gd"
 ## VESPERWAKE boss: "the Reliquary", a living cathedral 55 units long.
 ## Nose -Z, up +Y. A ribbed nave of pointed arches and flying buttresses cages a
 ## beating incandescent heart; stained-glass membrane vanes unfurl from folded
 ## to spread; prow mandibles flex; long tendrils trail behind.
-## Set ship meta "unfurl" (0..1) to drive the reveal, or it unfurls over 8 s.
-## Set ship meta "hurt" (0..1) for a damage flash.
+## The reveal runs once, over the 8 s after the first animated frame.
 const Kit = preload("res://art/ships/mesh_kit.gd")
 const Mat = preload("res://art/ships/materials.gd")
+const ShipArt = preload("res://art/ships/ship_art.gd")
 
 const Z0 := -27.5
 const Z1 := 17.0
 const CORE_POS := Vector3(0, 6.0, -3.0)
 const VANE_Z := [-14.0, -6.0, 2.0, 10.0]
+const SIDES := ["L", "R"]
+const UNFURL_SECONDS := 8.0
 
 const KEYS := [
 	[0.00, 0.05, 0.05, 0.05],
@@ -209,7 +211,7 @@ static func build() -> Node3D:
 			Vector3(-0.3 * sf, 1.0, 0).normalized(), Vector3(0, 0, 1), cf, 14, 16)
 		var vmesh: ArrayMesh = vb.commit(Mat.tracery())
 		for k in VANE_Z.size():
-			var pv := Kit.pivot("Vane%s%d" % ["L" if sf < 0.0 else "R", k], ship, Vector3(4.6 * sf, 2.2, float(VANE_Z[k])))
+			var pv := Kit.pivot(vane_name("L" if sf < 0.0 else "R", k), ship, Vector3(4.6 * sf, 2.2, float(VANE_Z[k])))
 			pv.scale = Vector3.ONE * (1.0 - 0.12 * absf(float(k) - 1.5))
 			Kit.mesh_node(vmesh, "Mesh", pv)
 		# prow mandibles
@@ -223,66 +225,67 @@ static func build() -> Node3D:
 	return ship
 
 
-static func bind(ship: Node3D) -> Dictionary:
-	var vanes := []
-	for side in ["L", "R"]:
+static func vane_name(side: String, index: int) -> String:
+	return "Vane%s%d" % [side, index]
+
+
+# Typed references into one built boss, plus its animation clock.
+var body: GeometryInstance3D
+var core: Node3D
+var heart: GeometryInstance3D
+var halo: GeometryInstance3D
+var light: OmniLight3D
+var vanes: Array[ShipArt.Hinged] = [] ## left side first, then right, each in VANE_Z order
+var mandibles: Array[ShipArt.Hinged] = [] ## left, then right
+
+var _t0 := 0.0
+var _has_t0 := false
+
+
+func _init(ship: Node3D) -> void:
+	super(ship)
+	body = _geometry("Body")
+	core = _node3d("Core")
+	heart = _geometry("Core/Heart")
+	halo = _geometry("Core/Halo")
+	light = _light("Core/CoreLight")
+	for side in SIDES:
 		for k in VANE_Z.size():
-			vanes.append(ship.get_node("Vane%s%d" % [side, k]))
-	return {
-		"kind": "boss",
-		"body": ship.get_node("Body"),
-		"core": ship.get_node("Core"),
-		"heart": ship.get_node("Core/Heart"),
-		"halo": ship.get_node("Core/Halo"),
-		"light": ship.get_node("Core/CoreLight"),
-		"vanes": vanes,
-		"mandibles": [ship.get_node("MandibleL"), ship.get_node("MandibleR")],
-	}
+			vanes.append(_hinged(vane_name(side, k)))
+		mandibles.append(_hinged("Mandible" + side))
 
 
-static func animate(ship: Node3D, art: Dictionary, throttle: float, evolved: bool, time: float) -> void:
-	if not art.has("t0"):
-		art["t0"] = time
-	var unf: float
-	if ship.has_meta("unfurl"):
-		unf = clampf(float(ship.get_meta("unfurl")), 0.0, 1.0)
-	else:
-		unf = smoothstep(0.0, 8.0, time - float(art["t0"]))
-	var hurt := float(ship.get_meta("hurt", 0.0))
+func reset(evolved: bool) -> void:
+	super(evolved)
+	_has_t0 = false
+
+
+func animate(throttle: float, evolved: bool, time: float) -> void:
+	if not _has_t0:
+		_t0 = time
+		_has_t0 = true
+	var unf := smoothstep(0.0, UNFURL_SECONDS, time - _t0)
 	var rate := 1.35 if evolved else 0.85
 	var ph := fmod(time * rate, 1.0)
 	var beat := exp(-pow(ph / 0.06, 2.0)) + exp(-pow((ph - 1.0) / 0.06, 2.0)) + 0.6 * exp(-pow((ph - 0.22) / 0.07, 2.0))
 
-	var core: Node3D = art["core"]
 	core.scale = Vector3.ONE * (1.0 + 0.07 * beat)
-	var heart: GeometryInstance3D = art["heart"]
 	heart.set_instance_shader_parameter("beat", beat)
-	heart.set_instance_shader_parameter("glow", 1.0 + hurt)
-	var halo: GeometryInstance3D = art["halo"]
+	heart.set_instance_shader_parameter("glow", 1.0)
 	halo.set_instance_shader_parameter("beat", beat)
-	var light: OmniLight3D = art["light"]
-	light.light_energy = 2.0 + 6.0 * beat + 4.0 * hurt
-	var body: GeometryInstance3D = art["body"]
+	light.light_energy = 2.0 + 6.0 * beat
 	body.set_instance_shader_parameter("glow", 0.8 + 0.35 * beat + 0.3 * clampf(throttle, 0.0, 1.0))
-	body.set_instance_shader_parameter("hurt", hurt)
 
-	var vanes: Array = art["vanes"]
 	var per_side := vanes.size() / 2
 	for i in vanes.size():
 		var s := -1.0 if i < per_side else 1.0
 		var k := i % per_side
 		var e := clampf(unf * 1.4 - float(k) * 0.1, 0.0, 1.0)
 		e = e * e * (3.0 - 2.0 * e)
-		var pv: Node3D = vanes[i]
 		var breathe := 0.04 * sin(time * 0.7 + float(k)) + 0.03 * beat
-		pv.rotation = Vector3(0, s * lerpf(0.0, -0.2, e), s * (lerpf(-1.25, 0.25, e) + breathe))
-		var m: GeometryInstance3D = pv.get_node("Mesh")
-		m.set_instance_shader_parameter("unfold", e)
-		m.set_instance_shader_parameter("beat", beat)
-	var mands: Array = art["mandibles"]
+		vanes[i].pivot.rotation = Vector3(0, s * lerpf(0.0, -0.2, e), s * (lerpf(-1.25, 0.25, e) + breathe))
+		vanes[i].mesh.set_instance_shader_parameter("unfold", e)
+		vanes[i].mesh.set_instance_shader_parameter("beat", beat)
 	for i in 2:
 		var s := -1.0 if i == 0 else 1.0
-		var mp: Node3D = mands[i]
-		mp.rotation = Vector3(0, -s * (lerpf(0.05, 0.45, unf) + 0.08 * sin(time * 1.1)), 0)
-		var mm: GeometryInstance3D = mp.get_node("Mesh")
-		mm.set_instance_shader_parameter("hurt", hurt)
+		mandibles[i].pivot.rotation = Vector3(0, -s * (lerpf(0.05, 0.45, unf) + 0.08 * sin(time * 1.1)), 0)

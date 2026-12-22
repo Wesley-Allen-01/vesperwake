@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://art/ships/ship_art.gd"
 ## VESPERWAKE invader drone: a biomechanical abyssal cuttlefish.
 ## Nose (arms) -Z, up +Y, 8 units long. Armoured carapace shingles, a rippling
 ## lateral fin skirt, coral photophores and sweeping arms, all animated in the
@@ -194,23 +194,27 @@ static func build() -> Node3D:
 	return ship
 
 
-static func bind(ship: Node3D) -> Dictionary:
-	var ph := randf() * TAU
-	var body: GeometryInstance3D = ship.get_node("Body")
-	body.set_instance_shader_parameter("phase", ph)
-	return {"kind": "enemy", "body": body, "plume": ship.get_node("Plume"), "phase": ph}
+# Typed references into one built drone. The phase offsets this drone's breathing and its shader
+# ripple from every other drone's; it is drawn at bind time unless a caller supplies one.
+var body: MeshInstance3D
+var plume: MeshInstance3D
+var phase: float
 
 
-static func animate(ship: Node3D, art: Dictionary, throttle: float, evolved: bool, time: float) -> void:
-	var ph: float = art["phase"]
-	var body: MeshInstance3D = art["body"]
-	var breath := sin(time * 1.6 + ph)
-	body.scale = Vector3(1.0 + 0.025 * breath, 1.0 + 0.02 * sin(time * 1.6 + ph + 0.5), 1.0 - 0.015 * breath)
-	var glow := (0.85 + 0.15 * sin(time * 2.3 + ph)) * (1.5 if evolved else 1.0)
-	body.set_instance_shader_parameter("glow", glow)
-	body.set_instance_shader_parameter("hurt", float(ship.get_meta("hurt", 0.0)))
+func _init(ship: Node3D, drone_phase := randf() * TAU) -> void:
+	super(ship)
+	phase = drone_phase
+	body = _mesh("Body")
+	plume = _mesh("Plume")
+	if body != null:
+		body.set_instance_shader_parameter("phase", phase)
+
+
+func animate(throttle: float, evolved: bool, time: float) -> void:
+	var breath := sin(time * 1.6 + phase)
+	body.scale = Vector3(1.0 + 0.025 * breath, 1.0 + 0.02 * sin(time * 1.6 + phase + 0.5), 1.0 - 0.015 * breath)
+	body.set_instance_shader_parameter("glow", (0.85 + 0.15 * sin(time * 2.3 + phase)) * (1.5 if evolved else 1.0))
 	var thr := clampf(throttle, 0.0, 1.0)
-	var plume: MeshInstance3D = art["plume"]
 	var w := 0.8 + 0.3 * thr
-	plume.scale = Vector3(w, w, lerpf(0.5, 3.0, thr) * (1.0 + 0.05 * sin(time * 23.0 + ph)))
+	plume.scale = Vector3(w, w, lerpf(0.5, 3.0, thr) * (1.0 + 0.05 * sin(time * 23.0 + phase)))
 	plume.set_instance_shader_parameter("throttle", thr)

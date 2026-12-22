@@ -8,6 +8,7 @@ const MenuInputTest = preload("res://gameplay/menu_input_test.gd")
 const Hints = preload("res://gameplay/hints.gd")
 const Flight = preload("res://gameplay/flight.gd")
 const Power = preload("res://gameplay/power.gd")
+const Models = preload("res://art/models.gd")
 
 ## Game events the HUD animates from. Emitted where the change happens, never inferred from snapshots.
 signal message_posted(text: String, duration: float)
@@ -62,7 +63,7 @@ var pilot := Node3D.new()
 var exterior: Node3D
 var cockpit_view: Node3D
 var world
-var models
+var models := Models.new()
 var hud
 var score
 var smoke
@@ -142,8 +143,16 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	flight = load_flight(handling_name())
 	rng.seed = RNG_SEED
+	# The two views of the player's ship come first: if the factory rejects either, nothing else is built.
+	var views := new_ships_for_views()
+	if views.is_empty():
+		push_error("main.gd: the player's ship could not be built; quitting")
+		abandon_startup()
+		get_tree().quit(1)
+		return
+	exterior = views[0]
+	cockpit_view = views[1]
 	world = component("res://art/world.gd")
-	models = component("res://art/models.gd")
 	if world:
 		add_child(world)
 		if world.has_method("get_obstacles"):
@@ -175,14 +184,12 @@ func _ready() -> void:
 	speed_blur.material = material
 	speed_blur.visible = false
 	add_child(pilot)
-	exterior = new_ship("player")
 	pilot.add_child(exterior)
 	camera.fov = 63.0
 	camera.near = 0.055
 	camera.far = 24000.0
 	add_child(camera)
 	camera.make_current()
-	cockpit_view = new_ship("cockpit")
 	camera.add_child(cockpit_view)
 	cockpit_view.visible = false
 	hud = component("res://ui/hud.gd")
@@ -288,14 +295,47 @@ func component(path: String):
 	push_warning("No component at " + path)
 	return null
 
-func new_ship(kind: String) -> Node3D:
-	if models:
-		return models.make_ship(kind)
-	return Node3D.new()
+# A ship from the factory, or null (with an error logged) when it rejects the build.
+func new_ship(kind: Models.ShipKind) -> Node3D:
+	return models.make_ship(kind)
+
+# Builds `count` ships of one kind or none: a failure frees the ones already built.
+func new_ships(kind: Models.ShipKind, count: int) -> Array[Node3D]:
+	var ships: Array[Node3D] = []
+	for i in count:
+		var ship := new_ship(kind)
+		if ship == null:
+			for built in ships:
+				built.free()
+			return []
+		ships.append(ship)
+	return ships
+
+# Stops a game that could not build its ships: no frame or input callback runs, and the nodes
+# its field initializers created, which were never attached, are freed.
+func abandon_startup() -> void:
+	set_process(false)
+	set_physics_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
+	# Exactly the nodes this script creates in its field initializers.
+	for owned in [fx, speed_blur, camera, pilot, beacon, beacon_ring, beacon_beam]:
+		if is_instance_valid(owned) and owned.get_parent() == null:
+			owned.free()
+
+# The exterior ship and the cockpit, or an empty array if either cannot be built.
+func new_ships_for_views() -> Array[Node3D]:
+	var exterior_ship := new_ship(Models.ShipKind.PLAYER)
+	if exterior_ship == null:
+		return []
+	var cockpit_ship := new_ship(Models.ShipKind.COCKPIT)
+	if cockpit_ship == null:
+		exterior_ship.free()
+		return []
+	return [exterior_ship, cockpit_ship]
 
 func animate(node: Node3D, thrust: float, bonded: bool) -> void:
-	if models:
-		models.animate_ship(node, thrust, bonded, clock)
+	models.animate_ship(node, thrust, bonded, clock)
 
 func cue(kind: String, pos := Vector3.INF) -> void:
 	if score:
@@ -332,7 +372,7 @@ func set_mode(next: String) -> void:
 	nav.reset_stick()
 	if was_flying != flying():
 		# Buttons still held across the switch must not act in the other context.
-		for action in ["fire","boost","dodge","drift","view","power","target"]:
+		for action in Controls.BUTTONS:
 			Input.action_release(action)
 	Input.mouse_mode = CAPTURE if flying() and not smoke else VISIBLE
 	var paused := mode == "paused" or (mode == "options" and options_from == "paused")
@@ -351,12 +391,12 @@ func hover(index: int) -> void:
 	# Hover only follows a mouse that really moved, so pad-time jitter cannot steal the focus.
 	if nav.device != "kbm":
 		return
-	if controls.rebinding < 0 and index >= 0 and index < menu_items().size():
+	if not controls.is_capturing() and index >= 0 and index < menu_items().size():
 		selected = index
 
 func choose(index: int) -> void:
 	var rows := menu_items()
-	if index < 0 or index >= rows.size() or controls.rebinding >= 0:
+	if index < 0 or index >= rows.size() or controls.is_capturing():
 		return
 	cue("ui")
 	match mode:
@@ -380,10 +420,10 @@ func choose(index: int) -> void:
 				elif index == rows.size() - 2:
 					controls.reset_controls()
 				elif index == rows.size() - 3:
-					controls.page = (controls.page + 1) % ceili(float(controls.ACTIONS.size()) / controls.PAGE)
+					controls.next_page()
 					selected = 0
 				else:
-					controls.begin_rebind(controls.page * controls.PAGE + index)
+					controls.begin_capture(controls.id_on_page(index))
 				return
 			if index == 0:
 				mapping = true
@@ -439,7 +479,7 @@ func quit_game(code := 0) -> void:
 func _input(event: InputEvent) -> void:
 	var command := nav.feed(event)
 	last_input_pad = nav.device == "pad"
-	if controls.rebinding >= 0:
+	if controls.is_capturing():
 		# Capture has priority over menu navigation, so A, B and the sticks can be bound.
 		if controls.capture(event):
 			get_viewport().set_input_as_handled()
@@ -453,7 +493,7 @@ func _input(event: InputEvent) -> void:
 			back()
 			get_viewport().set_input_as_handled()
 		elif event.is_pressed() and not event.is_echo():
-			for action in ["drift","view","power","target","dodge"]:
+			for action in Controls.DISCRETE:
 				if event.is_action_pressed(action):
 					action_pressed(action)
 					break
@@ -497,27 +537,27 @@ func on_pad_changed(id: int, connected: bool) -> void:
 func pad_keys() -> Array:
 	return Hints.pad_entries(controls)
 
-func action_pressed(action: String) -> void:
+func action_pressed(action: StringName) -> void:
 	match action:
-		"drift":
+		Controls.DRIFT:
 			flight.drift = not flight.drift
 			drift_toggled.emit()
 			announce("Inertial drift" if flight.drift else "Flight assist engaged", 1.5)
-		"view":
+		Controls.VIEW:
 			cockpit = not cockpit
 			view_toggled.emit()
 			exterior.visible = not cockpit
 			cockpit_view.visible = cockpit
-		"power":
+		Controls.POWER:
 			flight.cycle_power()
 			announce(Power.announcement(flight.power), 1.4)
-		"target":
+		Controls.TARGET:
 			locked = not locked and not enemies.is_empty()
 			if locked:
 				target = nearest_target(true)
 			announce("Tracking target" if locked else "Manual tracking", 1.3)
-		"dodge":
-			if flight.try_evade(Input.get_axis("left","right"), Input.get_axis("down","up"), pilot.basis):
+		Controls.DODGE:
+			if flight.try_evade(Input.get_axis(Controls.LEFT, Controls.RIGHT), Input.get_axis(Controls.DOWN, Controls.UP), pilot.basis):
 				cue("boost")
 
 func reset_scene() -> void:
@@ -546,9 +586,8 @@ func reset_scene() -> void:
 		var value = RUN_DEFAULTS[field]
 		set(field, value.duplicate(true) if value is Dictionary or value is Array else value)
 	rng.seed = RNG_SEED
-	if models:
-		models.reset_ship(exterior, evolved)
-		models.reset_ship(cockpit_view, evolved)
+	models.reset_ship(exterior, evolved)
+	models.reset_ship(cockpit_view, evolved)
 	beacon.visible = false
 	camera.fov = 63.0
 
@@ -558,11 +597,16 @@ func enter_menu() -> void:
 	update_camera(0.0)
 
 func launch() -> void:
+	# Build the wingmen before anything changes, so a rejected ship leaves the game where it was.
+	var allies := new_ships(Models.ShipKind.PLAYER, 2)
+	if allies.is_empty():
+		push_error("main.gd: cannot launch, a wingman could not be built")
+		return
 	reset_scene()
 	change_phase("flight")
 	flight.launch()
 	for side in [-1, 1]:
-		var ally := new_ship("player")
+		var ally := allies[0 if side < 0 else 1]
 		ally.scale = Vector3.ONE * 0.79
 		add_child(ally)
 		ally.position = Vector3(side * 18.0, 4, -27)
@@ -581,7 +625,7 @@ func _process(dt: float) -> void:
 	if smoke:
 		smoke.tick(dt)
 	pad_note_t = maxf(0.0, pad_note_t - dt)
-	if not flying() and controls.rebinding < 0:
+	if not flying() and not controls.is_capturing():
 		var repeat := nav.tick(dt)
 		if repeat != "":
 			menu_command(repeat)
@@ -613,24 +657,25 @@ func step(dt: float) -> void:
 	fly(dt)
 	if not flying(): return
 	mission(dt)
+	if not flying(): return
 	update_squad(dt)
 	update_enemies(dt)
 	if not flying(): return
 	if not locked or target.is_empty(): target = nearest_target(locked)
-	if Input.is_action_pressed("fire") and fire_delay <= 0.0:
+	if Input.is_action_pressed(Controls.FIRE) and fire_delay <= 0.0:
 		shoot()
 	move_bolts(dt)
 
 func fly(dt: float) -> void:
 	var cmd := Flight.Command.new()
-	var pad := Input.get_vector("aim_l", "aim_r", "aim_u", "aim_d")
+	var pad := Input.get_vector(Controls.AIM_L, Controls.AIM_R, Controls.AIM_U, Controls.AIM_D)
 	cmd.steer = (pad * controls.settings.sensitivity + mouse).limit_length()
 	mouse *= exp(-dt * 3.65)
-	cmd.roll = Input.get_axis("roll_r", "roll_l")
+	cmd.roll = Input.get_axis(Controls.ROLL_R, Controls.ROLL_L)
 	if locked and not target.is_empty():
 		cmd.lock_point = intercept(target)
-	cmd.move = Vector3(Input.get_axis("left","right"), Input.get_axis("down","up"), Input.get_axis("ahead","back")).limit_length()
-	cmd.boost = Input.is_action_pressed("boost")
+	cmd.move = Vector3(Input.get_axis(Controls.LEFT, Controls.RIGHT), Input.get_axis(Controls.DOWN, Controls.UP), Input.get_axis(Controls.AHEAD, Controls.BACK)).limit_length()
+	cmd.boost = Input.is_action_pressed(Controls.BOOST)
 	cmd.cruise = phase == "flight"
 	cmd.launch_time = mission_time
 	cmd.shield_regen = hurt <= 0.0
@@ -704,9 +749,9 @@ func navigate(dt: float) -> void:
 		if gate_timer <= 0.0:
 			gate_timer = -1.0
 			beacon.visible = false
-			change_phase("combat")
-			announce("Contacts emerging. Kestrels, break formation.", 3.3)
-			spawn_wave(1)
+			if spawn_wave(1):
+				change_phase("combat")
+				announce("Contacts emerging. Kestrels, break formation.", 3.3)
 		return
 	if leg >= BEACONS.size():
 		return
@@ -777,16 +822,23 @@ func bearing_text(spot: Vector3) -> String:
 		parts.append("dead ahead")
 	return range_text + "  " + ", ".join(parts)
 
-func spawn_wave(number: int) -> void:
-	wave = number
+# Returns false, and returns to the title, if the factory rejects a ship of the wave. The whole
+# wave is built before the wave number, phase or message change.
+func spawn_wave(number: int) -> bool:
 	var boss := number == 3
+	var count := 1 if boss else 3
+	var ships := new_ships(Models.ShipKind.BOSS if boss else Models.ShipKind.ENEMY, count)
+	if ships.is_empty():
+		push_error("main.gd: wave %d could not be built; returning to the title" % number)
+		enter_menu()
+		return false
+	wave = number
 	if boss:
 		change_phase("boss")
 		cue("boss")
 		announce("The brood heart emerges. Its armor is sealed. Read its tells.", 3.8)
-	var count := 1 if boss else 3
 	for i in count:
-		var node := new_ship("boss" if boss else "enemy")
+		var node := ships[i]
 		add_child(node)
 		var local := Vector3((i - 1) * 47.0, [8.0, -4.0, 16.0][i], -178.0 - i * 23.0)
 		if boss: local = Vector3(0, 12, -258)
@@ -816,6 +868,7 @@ func spawn_wave(number: int) -> void:
 		enemies.append(enemy)
 		fx.burst(node.position, 13.0 if boss else 4.5, Effects.SOLAR, true)
 	target = nearest_target()
+	return true
 
 func update_squad(dt: float) -> void:
 	ally_delay -= dt
@@ -1370,7 +1423,7 @@ func hud_data() -> Dictionary:
 		"power":Power.label(flight.power), "drift":flight.drift, "cockpit":cockpit, "evolved":evolved, "boosting":flight.boosting,
 		"objective":objective, "message_time":message_time, "kills":kills, "total":MISSION_SIZE,
 		"reticle":screen_point(pilot.position + aim * 175.0), "lead":lead, "targets":targets, "locked":locked,
-		"menu_items":menu_items(), "selected":selected, "rebinding":controls.rebinding >= 0, "mapping":mapping,
+		"menu_items":menu_items(), "selected":selected, "rebinding":controls.is_capturing(), "mapping":mapping,
 		"shake":controls.settings.shake, "blur":controls.settings.blur, "flashes":controls.settings.flashes,
 		"progress":progress, "pad":nav.device == "pad", "pad_note":pad_note if pad_note_t > 0.0 else "",
 		"pad_keys":pad_keys(), "hints":Hints.labels(controls), "damage":clampf(shake * 1.5,0.0,1.0),

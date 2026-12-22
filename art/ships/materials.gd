@@ -3,6 +3,11 @@ extends RefCounted
 ## per-ship variation goes through `instance uniform`s so repeated ships share
 ## materials and meshes (batch friendly on M2).
 
+## What a cockpit screen shows. The values are the `screen_id` instance uniform; the screen shader
+## reads them through %SCREEN_<ROLE>% placeholders filled from this enum, so adding a role here is
+## the only place a role gets a number.
+enum ScreenRole { RADAR, STATUS, COMMS }
+
 static var _mats: Dictionary = {}
 static var _shaders: Dictionary = {}
 
@@ -212,7 +217,6 @@ uniform float wave_speed = 3.0;
 uniform float glow_gain = 1.7;
 instance uniform float glow = 1.0;
 instance uniform float phase = 0.0;
-instance uniform float hurt = 0.0;
 %NOISE%
 void vertex() {
 	float w = COLOR.b;
@@ -241,7 +245,6 @@ void fragment() {
 	vec3 em = coral * m * (1.1 + 0.9 * pulse);
 	em += mix(deep, coral, clouds) * cells * clouds * (0.2 + 0.8 * (1.0 - g)) * 0.9;
 	em += coral * fres * 0.22 * g;
-	em = mix(em, vec3(1.0, 0.95, 0.85) * 3.0, clamp(hurt, 0.0, 1.0));
 	EMISSION = em * glow * glow_gain;
 	float h = (n2 * 0.01 + ridge * 0.006) * (0.4 + g);
 	NORMAL = bump_n(NORMAL, dFdx(VERTEX), dFdy(VERTEX), dFdx(h), dFdy(h));
@@ -339,6 +342,7 @@ instance uniform float throttle = 0.5;
 instance uniform float evolve = 0.0;
 instance uniform float power = 1.0;
 %NOISE%
+bool is_role(float id, float role) { return abs(id - role) < 0.5; }
 float line_at(float v, float c, float w, float px) { return 1.0 - smoothstep(w, w + px, abs(v - c)); }
 void fragment() {
 	vec2 uv = UV;
@@ -349,7 +353,7 @@ void fragment() {
 	float border = max(line_at(uv.x, 0.03, 0.004, px), line_at(uv.x, 0.97, 0.004, px));
 	border = max(border, max(line_at(uv.y, 0.05, 0.006, px), line_at(uv.y, 0.95, 0.006, px)));
 	c += k * border * 0.5;
-	if (screen_id < 0.5) {
+	if (is_role(screen_id, %SCREEN_RADAR%)) {
 		float r = length(p);
 		float a = atan(p.y, p.x);
 		float rings = max(line_at(r, 0.15, 0.004, px), max(line_at(r, 0.3, 0.004, px), line_at(r, 0.45, 0.004, px)));
@@ -358,7 +362,7 @@ void fragment() {
 		vec2 cell = floor(p * 9.0 + floor(TIME * 0.25) * 3.0);
 		float blip = step(0.93, h21(cell)) * step(r, 0.45) * smoothstep(0.08, 0.02, length(fract(p * 9.0) - 0.5));
 		c += k * (rings * 0.45 + sweep * 0.5) + warm * blip * (0.4 + sweep * 2.0);
-	} else if (screen_id < 1.5) {
+	} else if (is_role(screen_id, %SCREEN_STATUS%)) {
 		float bars = 0.0;
 		for (int i = 0; i < 3; i++) {
 			float x0 = 0.18 + float(i) * 0.25;
@@ -369,7 +373,7 @@ void fragment() {
 			bars += inside * (0.15 + fill * tick * 0.85);
 		}
 		c += k * bars * 0.9;
-	} else {
+	} else if (is_role(screen_id, %SCREEN_COMMS%)) {
 		float wave = line_at(uv.y, 0.45 + 0.18 * sin(uv.x * 18.0 - TIME * 4.0) * sin(uv.x * 3.0 + TIME), 0.006, px);
 		float rows = step(0.65, uv.y) * step(uv.y, 0.9) * step(0.5, fract(uv.y * 14.0));
 		float text = rows * step(0.35, h21(floor(vec2(uv.x * 40.0, uv.y * 14.0)) + floor(TIME * 2.0)));
@@ -398,8 +402,11 @@ void fragment() {
 static func _shader(key: String, code: String) -> Shader:
 	if _shaders.has(key):
 		return _shaders[key]
+	var source := code.replace("%NOISE%", NOISE)
+	for role in ScreenRole:
+		source = source.replace("%SCREEN_" + role + "%", "%d.0" % ScreenRole[role])
 	var sh := Shader.new()
-	sh.code = code.replace("%NOISE%", NOISE)
+	sh.code = source
 	_shaders[key] = sh
 	return sh
 
