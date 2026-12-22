@@ -1313,9 +1313,12 @@ func _draw_message(a: float) -> void:
 			lines.append(cur)
 			cur = word
 	lines.append(cur)
-	if lines.size() > 4:
-		lines.resize(4)
-		lines[3] = String(lines[3]).left(maxi(0, String(lines[3]).length() - 3)) + "..."
+	const MAX_MESSAGE_LINES := 4
+	if lines.size() > MAX_MESSAGE_LINES:
+		lines.resize(MAX_MESSAGE_LINES)
+		var last := lines.size() - 1
+		var text: String = lines[last]
+		lines[last] = text.left(maxi(0, text.length() - 3)) + "..."
 	var lh := _sans.get_height(fs) * 1.25
 	var tw := 0.0
 	for ln in lines:

@@ -8,33 +8,32 @@ const MenuNav = preload("res://gameplay/menu_nav.gd")
 
 const AIM_TOKEN = "MOUSE"   # mouse aim is not a binding, so it stays a literal keycap
 const FLIGHT_PAGES = [
-	[[["ahead", "left", "back", "right"], "THRUST / STRAFE"], [[AIM_TOKEN], "AIM"], [["up", "down"], "CLIMB / DESCEND"]],
-	[[["roll_l", "roll_r"], "ROLL"], [["boost"], "BOOST"], [["dodge"], "DODGE"]],
-	[[["drift"], "DRIFT"], [["view"], "CAMERA"], [["power"], "POWER"]],
+	[[[Controls.AHEAD, Controls.LEFT, Controls.BACK, Controls.RIGHT], "THRUST / STRAFE"], [[AIM_TOKEN], "AIM"], [[Controls.UP, Controls.DOWN], "CLIMB / DESCEND"]],
+	[[[Controls.ROLL_L, Controls.ROLL_R], "ROLL"], [[Controls.BOOST], "BOOST"], [[Controls.DODGE], "DODGE"]],
+	[[[Controls.DRIFT], "DRIFT"], [[Controls.VIEW], "CAMERA"], [[Controls.POWER], "POWER"]],
 ]
 const COMBAT_PAGES = [
-	[[["fire"], "FIRE"], [["target"], "LOCK TARGET"], [["dodge"], "DODGE"]],
-	[[["power"], "CYCLE POWER"], [["boost"], "BOOST"], [["drift"], "DRIFT"]],
+	[[[Controls.FIRE], "FIRE"], [[Controls.TARGET], "LOCK TARGET"], [[Controls.DODGE], "DODGE"]],
+	[[[Controls.POWER], "CYCLE POWER"], [[Controls.BOOST], "BOOST"], [[Controls.DRIFT], "DRIFT"]],
 ]
 const BOSS_PAGES = [
-	[[["fire"], "FIRE"], [["dodge"], "DODGE"], [["power"], "CYCLE POWER"]],
+	[[[Controls.FIRE], "FIRE"], [[Controls.DODGE], "DODGE"], [[Controls.POWER], "CYCLE POWER"]],
 ]
 const CARD_ENTRIES = [
-	[["ahead", "left", "back", "right"], "THRUST / STRAFE"], [["up", "down"], "CLIMB / DESCEND"], [["roll_l", "roll_r"], "ROLL"],
-	[[AIM_TOKEN], "AIM"], [["fire"], "FIRE"], [["boost"], "BOOST"],
-	[["dodge"], "DODGE"], [["drift"], "TOGGLE DRIFT"], [["view"], "CAMERA"],
-	[["power"], "CYCLE POWER"], [["target"], "LOCK TARGET"],
+	[[Controls.AHEAD, Controls.LEFT, Controls.BACK, Controls.RIGHT], "THRUST / STRAFE"], [[Controls.UP, Controls.DOWN], "CLIMB / DESCEND"], [[Controls.ROLL_L, Controls.ROLL_R], "ROLL"],
+	[[AIM_TOKEN], "AIM"], [[Controls.FIRE], "FIRE"], [[Controls.BOOST], "BOOST"],
+	[[Controls.DODGE], "DODGE"], [[Controls.DRIFT], "TOGGLE DRIFT"], [[Controls.VIEW], "CAMERA"],
+	[[Controls.POWER], "CYCLE POWER"], [[Controls.TARGET], "LOCK TARGET"],
 ]
 
 # Snapshot for the HUD: keyboard/mouse label per action id, the aim-key text and the menu prompts.
 static func labels(controls) -> Dictionary:
 	var keys := {}
+	for id in controls.ids():
+		keys[id] = controls.binding_label(id, Controls.Slot.KEY).to_upper()
 	var aim := []
-	for i in controls.ACTIONS.size():
-		var id: String = controls.ACTIONS[i][0]
-		keys[id] = controls.label_for(controls.bindings[i][0]).to_upper()
-		if id.begins_with("aim_"):
-			aim.append(keys[id])
+	for id in Controls.AIM:
+		aim.append(keys[id])
 	return {"keys":keys, "aim_keys":aim, "menu":menu_labels()}
 
 # Labels for the menu mapping, uppercase. Keyboard prompts use the first key of each command.
@@ -102,25 +101,19 @@ static func card_entries(hints: Dictionary) -> Array:
 # Controller card: labels come from each action's controller binding. The last entry is Start.
 static func pad_entries(controls) -> Array:
 	var rows := []
-	for pair in [["ahead","back","THRUST"],["left","right","STRAFE"],["up","down","CLIMB / DESCEND"],["roll_l","roll_r","ROLL"],
-			["aim_l","aim_r","TURN"],["aim_u","aim_d","PITCH"],["fire","","FIRE"],["boost","","BOOST"],["dodge","","DODGE"],
-			["drift","","TOGGLE DRIFT"],["view","","CAMERA"],["power","","CYCLE POWER"],["target","","LOCK TARGET"]]:
+	for pair in [[Controls.AHEAD, Controls.BACK, "THRUST"], [Controls.LEFT, Controls.RIGHT, "STRAFE"], [Controls.UP, Controls.DOWN, "CLIMB / DESCEND"],
+			[Controls.ROLL_L, Controls.ROLL_R, "ROLL"], [Controls.AIM_L, Controls.AIM_R, "TURN"], [Controls.AIM_U, Controls.AIM_D, "PITCH"],
+			[Controls.FIRE, &"", "FIRE"], [Controls.BOOST, &"", "BOOST"], [Controls.DODGE, &"", "DODGE"],
+			[Controls.DRIFT, &"", "TOGGLE DRIFT"], [Controls.VIEW, &"", "CAMERA"], [Controls.POWER, &"", "CYCLE POWER"],
+			[Controls.TARGET, &"", "LOCK TARGET"]]:
 		var labels := []
 		for id in pair.slice(0, 2):
-			if id == "": continue
-			var i := action_row(controls, id)
-			var text: String = controls.label_for(controls.bindings[i][1]).trim_suffix("+").trim_suffix("−")
+			if id == &"": continue
+			var text: String = controls.binding_label(id, Controls.Slot.PAD).trim_suffix("+").trim_suffix("−")
 			if not labels.has(text): labels.append(text)
 		rows.append([labels, pair[2]])
 	rows.append([[_pad(MenuNav.pad["pause"])], "PAUSE / BACK"])
 	return rows
-
-static func action_row(controls, id: String) -> int:
-	for i in controls.ACTIONS.size():
-		if controls.ACTIONS[i][0] == id:
-			return i
-	assert(false, "unknown action id " + id)
-	return -1
 
 static func resolve(item: Array, hints: Dictionary) -> Array:
 	var caps := []

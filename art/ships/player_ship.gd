@@ -1,10 +1,12 @@
-extends RefCounted
+extends "res://art/ships/ship_art.gd"
 ## VESPERWAKE hero interceptor: an ivory ceramic swallow.
 ## Nose -Z, up +Y, 10 units from needle nose (-5) to forked tail tips (+5).
 ## Silhouette from behind: twin cyan rings, raised V swallow tail, a high
 ## swept scythe wing over a drooping anhedral under-blade (a layered "W").
 const Kit = preload("res://art/ships/mesh_kit.gd")
 const Mat = preload("res://art/ships/materials.gd")
+static var FROND_PROFILE := Kit.FrondProfile.new(0.12, 0.05, 8, 10, [0.3, 0.55, 0.78], 0.75, 0.48)
+const ShipArt = preload("res://art/ships/ship_art.gd")
 
 const Z_NOSE := -5.0
 const Z_TAIL := 3.9
@@ -39,16 +41,14 @@ static func _cr(p0: float, p1: float, p2: float, p3: float, u: float) -> float:
 		+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u3)
 
 
-static func _key(t: float, f: int) -> float:
+static func _key(t: float, f: Kit.ProfileColumn) -> float:
 	var n := HULL_KEYS.size()
-	var k := 0
-	while k < n - 2 and t > float(HULL_KEYS[k + 1][0]):
-		k += 1
+	var k := Kit.profile_segment(HULL_KEYS, t)
 	var a: Array = HULL_KEYS[k]
 	var b: Array = HULL_KEYS[k + 1]
 	var p0: Array = HULL_KEYS[maxi(k - 1, 0)]
 	var p3: Array = HULL_KEYS[mini(k + 2, n - 1)]
-	var u := clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0)
+	var u := Kit.profile_fraction(a, b, t)
 	return _cr(float(p0[f]), float(a[f]), float(b[f]), float(p3[f]), u)
 
 
@@ -64,10 +64,10 @@ static func _fuselage(b) -> void:
 	for i in n + 1:
 		var t := pow(float(i) / float(n), 1.15)
 		var z := lerpf(Z_NOSE, Z_TAIL, t)
-		var w := maxf(_key(t, 1), 0.004)
+		var w := maxf(_key(t, Kit.ProfileColumn.HALF_WIDTH), 0.004)
 		var cy := _nose_drop(t)
-		var ring := Kit.superellipse_ring(Vector3(0, cy, z), w, maxf(_key(t, 2), 0.004),
-			maxf(_key(t, 3), 0.004), 2.3, 3.0, count, maxf(_key(t, 4), 0.0))
+		var ring := Kit.superellipse_ring(Vector3(0, cy, z), w, maxf(_key(t, Kit.ProfileColumn.TOP_HEIGHT), 0.004),
+			maxf(_key(t, Kit.ProfileColumn.BOTTOM_DEPTH), 0.004), 2.3, 3.0, count, maxf(_key(t, Kit.ProfileColumn.CHINE), 0.0))
 		var crest := smoothstep(0.5, 0.62, t) * (1.0 - smoothstep(0.88, 1.0, t)) * 0.11
 		if crest > 0.0:
 			for k in ring.size():
@@ -96,8 +96,8 @@ static func _fuselage(b) -> void:
 			return Color(0, 1, 0, 0)
 		var t := clampf((p.z - Z_NOSE) / (Z_TAIL - Z_NOSE), 0.0, 1.0)
 		var cy := _nose_drop(t)
-		var ht := maxf(_key(t, 2), 0.004)
-		var yr := (p.y - cy) / (ht if p.y >= cy else maxf(_key(t, 3), 0.004))
+		var ht := maxf(_key(t, Kit.ProfileColumn.TOP_HEIGHT), 0.004)
+		var yr := (p.y - cy) / (ht if p.y >= cy else maxf(_key(t, Kit.ProfileColumn.BOTTOM_DEPTH), 0.004))
 		var g := 0.0
 		if t < 0.035 or t > 0.975 or yr < -0.42:
 			g = 1.0
@@ -105,7 +105,7 @@ static func _fuselage(b) -> void:
 		var a := clampf(0.5 + (yr - 0.2) * ht * 2.5, 0.0, 1.0)
 		var bl := 0.6 if ((j == count / 4 or j == 3 * count / 4) and t > 0.64 and t < 0.94) else 0.0
 		return Color(r, g, bl, a)
-	Kit.grid(b, rows, true, hint, col)
+	Kit.grid(b, rows, hint, col)
 
 
 static func _nacelle(b, s: float) -> void:
@@ -133,13 +133,12 @@ static func _keel(b) -> void:
 		rows.append(Kit.superellipse_ring(Vector3(0, -0.34, z), 0.2 * env, 0.08 * env, 0.1 * env, 2.0, 3.5, 12))
 	var col := func(i: int, j: int, _p: Vector3) -> Color:
 		return Color(0, 1, 0.9 if (j == 0 and i % 2 == 1 and i > 1 and i < n - 1) else 0.0, 0)
-	Kit.grid(b, rows, true, Callable(), col)
+	Kit.grid(b, rows, Callable(), col)
 
 
 static func _plain_blade(b, root: Vector3, tip: Vector3, bend: Vector3, cr: float, ct: float,
 		th: float, up: Vector3, stripe: bool) -> void:
-	var cf := func(sp: float, x: float, top: bool) -> Color:
-		var chord := lerpf(cr, ct, pow(sp, 0.8))
+	var cf := func(sp: float, x: float, top: bool, chord: float) -> Color:
 		var g := 1.0 if ((not top and x > 0.3) or x > 0.93 or sp < 0.04) else 0.0
 		var a := clampf(0.5 + (x - 0.075) * chord * 2.5, 0.0, 1.0) if stripe else 0.0
 		var r := 1.0 if (stripe and top and sp > 0.12 and sp < 0.9) else 0.0
@@ -157,7 +156,7 @@ static func _canopy(b) -> void:
 		var z := lerpf(-2.8, -0.55, s)
 		rows.append(Kit.superellipse_ring(Vector3(0, 0.25 + 0.03 * s, z),
 			0.30 * pow(e, 0.6) * (1.0 - 0.15 * s) + 0.003, 0.40 * pow(e, 0.75) + 0.003, 0.06, 2.2, 2.0, 24))
-	Kit.grid(b, rows, true)
+	Kit.grid(b, rows)
 
 
 static func _sphere(b, pos: Vector3, r: float, color: Color) -> void:
@@ -165,40 +164,41 @@ static func _sphere(b, pos: Vector3, r: float, color: Color) -> void:
 
 
 # ------------------------------------------------------- evolution fins --
-static func _frond(b, start: Vector3, dir: Vector3, n: Vector3, length: float, chord: float, depth: int) -> void:
-	var d := dir.normalized()
-	var nn := (n - d * n.dot(d)).normalized()
-	var cd := nn.cross(d).normalized()
-	var cf := func(_sp: float, x: float, _top: bool) -> Color:
-		return Color(1.0 if (x < 0.12 or x > 0.8) else 0.0, 0, 0, 0)
-	Kit.blade(b, start, start + d * length, cd * (length * 0.12) + nn * (length * 0.05),
-		chord, chord * 0.1, chord * 0.16, nn, cd, cf, 8, 10)
-	if depth <= 0:
-		return
-	var sg := 1.0
-	for f in [0.3, 0.55, 0.78]:
-		var ff := float(f)
-		var cdir := d.rotated(nn, sg * 0.75)
-		_frond(b, start + d * (length * ff), cdir, nn, length * 0.48 * (1.0 - ff * 0.3), chord * 0.6, depth - 1)
-		sg = -sg
-
-
-static func _evo_node(ship: Node3D, parent: Node3D, idx: int, pos: Vector3, dir: Vector3,
-		n: Vector3, length: float, chord: float) -> void:
-	var b = Kit.Builder.new()
-	_frond(b, Vector3.ZERO, dir, n, length, chord, 2)
-	var pv := Kit.pivot("Evo%d" % idx, parent, pos)
+static func _add_frond(ship: Node3D, spec: ShipArt.Frond) -> void:
+	var b = Kit.Builder.new("Interceptor frond")
+	Kit.frond(b, Vector3.ZERO, spec.direction, spec.normal, spec.length, spec.chord, 2, FROND_PROFILE)
+	var parent: Node3D = ship if spec.parent.is_empty() else ship.get_node(spec.parent)
+	var pv := Kit.pivot(spec.name, parent, spec.position)
 	Kit.mesh_node(b.commit(Mat.evo_fin()), "Mesh", pv, false)
 	pv.scale = Vector3.ONE * 0.001
 	pv.visible = false
 
 
+# The evolved attachments, in the order they open. The builder places exactly these and the
+# binder looks up exactly these, so a frond cannot be added to one and missed by the other.
+static func default_fronds() -> Array[ShipArt.Frond]:
+	var out: Array[ShipArt.Frond] = []
+	var k := 0
+	for s in [-1.0, 1.0]:
+		var sf := float(s)
+		var wing := "WingUpL" if sf < 0.0 else "WingUpR"
+		var d1 := Vector3(0.5 * sf, 0.35, 0.8)
+		out.append(ShipArt.Frond.new("Evo%d" % k, wing, Vector3(2.0 * sf, 0.12, 2.7), d1, d1.cross(Vector3.UP), 1.9, 0.32))
+		var d2 := Vector3(0.8 * sf, 0.5, 0.35)
+		out.append(ShipArt.Frond.new("Evo%d" % (k + 1), wing, Vector3(3.6 * sf, 0.2, 3.5), d2, d2.cross(Vector3.UP), 1.3, 0.25))
+		var d3 := Vector3(0.35 * sf, -0.5, 0.8)
+		out.append(ShipArt.Frond.new("Evo%d" % (k + 2), "", Vector3(NAC_X * sf, -0.38, 2.7), d3, d3.cross(Vector3.UP), 1.3, 0.25))
+		k += 3
+	out.append(ShipArt.Frond.new("Evo%d" % k, "", Vector3(0, 0.48, 0.9), Vector3(0, 0.6, 0.8), Vector3(1, 0, 0), 2.3, 0.4))
+	return out
+
+
 # ----------------------------------------------------------------- build --
-static func build() -> Node3D:
+static func build(specs: Array[ShipArt.Frond] = default_fronds()) -> Node3D:
 	var ship := Node3D.new()
 	ship.name = "Vesper"
 
-	var hb = Kit.Builder.new()
+	var hb = Kit.Builder.new("Interceptor hull")
 	_fuselage(hb)
 	for s in [-1.0, 1.0]:
 		var sf := float(s)
@@ -217,12 +217,12 @@ static func build() -> Node3D:
 	Kit.tube(hb, ant, PackedFloat32Array([0.03, 0.018, 0.004]), 6, func(_i, _j, _p): return Color(0, 1, 0, 0))
 	Kit.mesh_node(hb.commit(Mat.hull()), "Hull", ship)
 
-	var cb = Kit.Builder.new()
+	var cb = Kit.Builder.new("Interceptor canopy")
 	_canopy(cb)
 	Kit.mesh_node(cb.commit(Mat.canopy()), "Canopy", ship)
 
-	var tb = Kit.Builder.new()
-	var bb = Kit.Builder.new()
+	var tb = Kit.Builder.new("Interceptor turbines")
+	var bb = Kit.Builder.new("Interceptor beacons")
 	for s in [-1.0, 1.0]:
 		var sf := float(s)
 		Kit.disc(tb, Transform3D(Basis(), Vector3(NAC_X * sf, NAC_Y, TURBINE_Z)), 0.232, 24, Color.WHITE)
@@ -231,7 +231,7 @@ static func build() -> Node3D:
 	Kit.mesh_node(bb.commit(Mat.beacon(Color(1.0, 0.42, 0.1), 0.7)), "Beacons", ship, false)
 
 	# exhaust plumes: nested halo + core cones, unit length along +Z
-	var pb = Kit.Builder.new()
+	var pb = Kit.Builder.new("Interceptor plume")
 	var halo := PackedVector2Array()
 	var core := PackedVector2Array()
 	for i in 15:
@@ -255,27 +255,15 @@ static func build() -> Node3D:
 			var tip: Vector3 = d[1]
 			var bend: Vector3 = d[2]
 			var dh: float = d[6]
-			var wb = Kit.Builder.new()
+			var wb = Kit.Builder.new("Interceptor wing")
 			_plain_blade(wb, Vector3.ZERO, Vector3(tip.x * sf, tip.y, tip.z), Vector3(bend.x * sf, bend.y, bend.z),
 				d[3], d[4], d[5], Vector3(-sin(dh) * sf, cos(dh), 0), spec[2])
 			var pv := Kit.pivot(String(spec[0]) + side, ship, Vector3(root.x * sf, root.y, root.z))
 			Kit.mesh_node(wb.commit(Mat.hull()), "Mesh", pv)
 
 	# alien evolution: branching luminous fins, folded away until absorbed
-	var up_l: Node3D = ship.get_node("WingUpL")
-	var up_r: Node3D = ship.get_node("WingUpR")
-	var k := 0
-	for s in [-1.0, 1.0]:
-		var sf := float(s)
-		var wing := up_l if sf < 0.0 else up_r
-		var d1 := Vector3(0.5 * sf, 0.35, 0.8)
-		_evo_node(ship, wing, k, Vector3(2.0 * sf, 0.12, 2.7), d1, d1.cross(Vector3.UP), 1.9, 0.32)
-		var d2 := Vector3(0.8 * sf, 0.5, 0.35)
-		_evo_node(ship, wing, k + 1, Vector3(3.6 * sf, 0.2, 3.5), d2, d2.cross(Vector3.UP), 1.3, 0.25)
-		var d3 := Vector3(0.35 * sf, -0.5, 0.8)
-		_evo_node(ship, ship, k + 2, Vector3(NAC_X * sf, -0.38, 2.7), d3, d3.cross(Vector3.UP), 1.3, 0.25)
-		k += 3
-	_evo_node(ship, ship, k, Vector3(0, 0.48, 0.9), Vector3(0, 0.6, 0.8), Vector3(1, 0, 0), 2.3, 0.4)
+	for spec in specs:
+		_add_frond(ship, spec)
 
 	var light := OmniLight3D.new()
 	light.name = "EngineLight"
@@ -288,55 +276,52 @@ static func build() -> Node3D:
 	return ship
 
 
-static func bind(ship: Node3D) -> Dictionary:
-	var evo := []
-	for i in 7:
-		var e := ship.find_child("Evo%d" % i, true, false)
-		if e:
-			evo.append(e)
-	return {
-		"kind": "player",
-		"hull": ship.get_node("Hull"),
-		"canopy": ship.get_node("Canopy"),
-		"turbines": ship.get_node("Turbines"),
-		"plumes": [ship.get_node("PlumeL"), ship.get_node("PlumeR")],
-		"up": [ship.get_node("WingUpL"), ship.get_node("WingUpR")],
-		"low": [ship.get_node("WingLowL"), ship.get_node("WingLowR")],
-		"up_mesh": [ship.get_node("WingUpL/Mesh"), ship.get_node("WingUpR/Mesh")],
-		"low_mesh": [ship.get_node("WingLowL/Mesh"), ship.get_node("WingLowR/Mesh")],
-		"evo": evo,
-		"light": ship.get_node("EngineLight"),
-	}
+# Typed references into one built ship, plus its animation state. Every node it needs is looked
+# up by name here; a missing one is recorded in bind_errors, which the factory refuses.
+var hull: GeometryInstance3D
+var canopy: GeometryInstance3D
+var turbines: GeometryInstance3D
+var plumes: Array[MeshInstance3D] = []
+var wings_up: Array[Node3D] = []
+var wings_low: Array[Node3D] = []
+var wing_meshes: Array[GeometryInstance3D] = []
+var fronds: Array[ShipArt.Hinged] = []
+var light: OmniLight3D
 
 
-static func animate(art: Dictionary, throttle: float, evolved: bool, time: float) -> void:
-	var dt := clampf(time - float(art.get("t", time)), 0.0, 0.1)
-	art["t"] = time
-	var thr := lerpf(float(art.get("thr", throttle)), clampf(throttle, 0.0, 1.0), 1.0 - exp(-dt * 5.0))
-	art["thr"] = thr
-	var ev := move_toward(float(art.get("ev", 1.0 if evolved else 0.0)), 1.0 if evolved else 0.0, dt * 0.45)
-	art["ev"] = ev
+func _init(ship: Node3D, frond_specs: Array[ShipArt.Frond] = default_fronds()) -> void:
+	super(ship)
+	hull = _geometry("Hull")
+	canopy = _geometry("Canopy")
+	turbines = _geometry("Turbines")
+	light = _light("EngineLight")
+	for side in ["L", "R"]:
+		plumes.append(_mesh("Plume" + side))
+		for wing in ["WingUp", "WingLow"]:
+			var pivot := _node3d(wing + side)
+			var mesh := _geometry("%s%s/Mesh" % [wing, side])
+			(wings_up if wing == "WingUp" else wings_low).append(pivot)
+			wing_meshes.append(mesh)
+	fronds = _bind_fronds(frond_specs)
 
+
+func animate(throttle: float, evolved: bool, time: float) -> void:
+	_smooth(throttle, evolved, time, 5.0)
 	var glow := 0.55 + 0.6 * thr + 0.3 * ev
-	var hull: GeometryInstance3D = art["hull"]
 	hull.set_instance_shader_parameter("evolve", ev)
 	hull.set_instance_shader_parameter("glow", glow)
-	var canopy: GeometryInstance3D = art["canopy"]
 	canopy.set_instance_shader_parameter("evolve", ev)
-	var tur: GeometryInstance3D = art["turbines"]
-	tur.set_instance_shader_parameter("glow", glow)
-	tur.set_instance_shader_parameter("spin", 0.4 + 1.6 * thr)
-	tur.set_instance_shader_parameter("evolve", ev)
-	for m in art["up_mesh"] + art["low_mesh"]:
-		var gi: GeometryInstance3D = m
+	turbines.set_instance_shader_parameter("glow", glow)
+	turbines.set_instance_shader_parameter("spin", 0.4 + 1.6 * thr)
+	turbines.set_instance_shader_parameter("evolve", ev)
+	for gi in wing_meshes:
 		gi.set_instance_shader_parameter("evolve", ev)
 		gi.set_instance_shader_parameter("glow", glow)
 
 	var flick := 1.0 + 0.04 * sin(time * 37.0) + 0.03 * sin(time * 61.0)
 	var length := lerpf(0.7, 5.5, thr) * (1.0 + 0.25 * ev) * flick
 	var width := 0.8 + 0.35 * thr
-	for p in art["plumes"]:
-		var pm: MeshInstance3D = p
+	for pm in plumes:
 		pm.scale = Vector3(width, width, length)
 		pm.set_instance_shader_parameter("throttle", thr)
 		pm.set_instance_shader_parameter("evolve", ev)
@@ -344,29 +329,25 @@ static func animate(art: Dictionary, throttle: float, evolved: bool, time: float
 	# articulated blades: sweep back with throttle, under-blade droops at low speed
 	var sweep := lerpf(-0.05, 0.12, thr) + ev * 0.04
 	var droop := lerpf(0.14, 0.0, thr) - ev * 0.06
-	var ups: Array = art["up"]
-	var lows: Array = art["low"]
 	for i in 2:
 		var s := -1.0 if i == 0 else 1.0
-		var u: Node3D = ups[i]
+		var u := wings_up[i]
 		u.rotation = Vector3(0, -s * sweep, s * (0.02 * ev + 0.01 * sin(time * 1.3 + s)))
 		u.scale = Vector3(1.0 + 0.1 * ev, 1.0, 1.0 + 0.05 * ev)
-		var l: Node3D = lows[i]
+		var l := wings_low[i]
 		l.rotation = Vector3(0, -s * sweep * 0.6, -s * droop)
 
-	var evo: Array = art["evo"]
-	for i in evo.size():
+	for i in fronds.size():
 		var e := clampf((ev - float(i) * 0.06) / 0.6, 0.0, 1.0)
 		var sc := e + sin(e * PI) * 0.15
-		var pv: Node3D = evo[i]
+		var pv := fronds[i].pivot
 		pv.visible = e > 0.002
 		pv.scale = Vector3.ONE * maxf(sc, 0.001)
 		pv.rotation = Vector3(0.04 * sin(time * 2.1 + i), 0, 0.05 * sin(time * 1.7 + i * 1.3)) * e
 		if pv.visible:
-			var fm: GeometryInstance3D = pv.get_node("Mesh")
+			var fm := fronds[i].mesh
 			fm.set_instance_shader_parameter("unfold", e)
 			fm.set_instance_shader_parameter("glow", 0.8 + 0.4 * thr)
 
-	var light: OmniLight3D = art["light"]
 	light.light_energy = (0.4 + 2.4 * thr) * flick
 	light.light_color = Color(0.35, 0.85, 1.0).lerp(Color(0.6, 0.45, 1.0), ev)

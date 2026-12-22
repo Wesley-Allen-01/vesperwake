@@ -1,0 +1,14 @@
+{
+  "sky": {
+    "output": "firmament.jpg",
+    "sun_direction": [-0.20, 0.085, -1.0],
+    "bake_header_magic": "VSKY",
+    "bake_channels": 4,
+    "star_mask_channel": 3
+  },
+  "panels": {
+    "output": "ceramic.png",
+    "columns": 4,
+    "channels": {"paint": 0, "height": 1, "gloss": 2}
+  }
+}

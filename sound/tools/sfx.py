@@ -1,7 +1,9 @@
 """Bakes layered sci-fi SFX (mono, spatialised in-engine by AudioStreamPlayer3D)."""
 import numpy as np, os
+from itertools import zip_longest
 from dsp import *
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bank')
+from bank import BANK, OUTPUT
+OUT = OUTPUT
 def pad_to(x, n): return np.pad(x, (0, max(0, n - len(x))))[:n]
 def fin(x, peak=0.89, fade=0.012):
     x = x - x.mean(); x = np.tanh(x / (np.abs(x).max() + 1e-9) * 1.25) / np.tanh(1.25)
@@ -19,7 +21,7 @@ def shot(v):
     f = f0 * ex(t, .045) + 240 + 40 * v
     ph = np.cumsum(f) / SR
     z = np.sin(PI2 * ph) + .45 * np.tanh(3 * np.sin(PI2 * ph * 2)) * ex(t, .05)
-    fm = np.sin(PI2 * (f * 1.5 * t if False else np.cumsum(f * 1.5) / SR) + 4 * np.sin(PI2 * np.cumsum(f * .5) / SR)) * ex(t, .04)
+    fm = np.sin(PI2 * (np.cumsum(f * 1.5) / SR) + 4 * np.sin(PI2 * np.cumsum(f * .5) / SR)) * ex(t, .04)
     body = z * ex(t, .07) + .3 * fm
     crack = hp(noise(n), 3500) * ex(t, .010) * .9
     thump = np.sin(PI2 * np.cumsum(130 * ex(t, .05) + 45) / SR) * ex(t, .07) * .8
@@ -78,8 +80,6 @@ def evolve():
     rise = lp_sweep(noise(n), 200 + 7000 * smooth(t / 1.5) ** 2, 6) * smooth(t / 1.4) * np.where(t < 1.5, 1, ex(t - 1.5, .12)) * .9
     sw = np.sin(PI2 * np.cumsum(180 + 900 * smooth(t / 1.5) ** 2) / SR) * smooth(t / 1.4) * np.where(t < 1.5, 1, ex(t - 1.5, .05)) * .35
     hitt = int(1.5 * SR)
-    boom = np.sin(PI2 * np.cumsum(120 * ex(t, .35) + 36) / SR) * ex(t, .6) * 1.1
-    boom[:hitt] = 0; boom = np.roll(boom, hitt) * 1 if False else boom
     b = np.zeros(n); b[hitt:] = (np.sin(PI2 * np.cumsum(120 * ex(t[:n - hitt], .35) + 36) / SR) * ex(t[:n - hitt], .6) * 1.1)
     crunch = np.zeros(n); k = n - hitt
     crunch[hitt:] = (band(noise(k), 700, 7000) * ex(tt(k), .13) * .8 * (np.sin(PI2 * 45 * tt(k)) > -.3))
@@ -145,10 +145,31 @@ def ui():
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    items = {}
-    for v in range(3): items[f'shot_{v}'] = shot(v); items[f'enemy_shot_{v}'] = enemy_shot(v); items[f'hit_{v}'] = hit(v); items[f'kill_{v}'] = kill(v)
-    for v in range(2): items[f'damage_{v}'] = damage(v)
-    items.update(boost=boost(), evolve=evolve(), boss=boss(), launch=launch(), ui=ui())
-    for k, x in items.items():
-        to_wav(x, os.path.join(OUT, f'sfx_{k}.wav'))
-    print(len(items), 'sfx', sum(len(x) for x in items.values()) * 2 // 1024, 'KB')
+    # Preserve the original shared noise RNG's draw order while taking filenames
+    # and the number of variants from the manifest.
+    files = BANK["cues"]
+    # Variants the synths can voice: tuple-indexed cues stop at three, the rest are fixed.
+    VARIANTS = {"shot": 3, "enemy_shot": 3, "hit": 3, "kill": 3, "damage": None,
+                "boost": 1, "evolve": 1, "boss": 1, "launch": 1, "ui": 1}
+    for cue, limit in VARIANTS.items():
+        count = len(files.get(cue, []))
+        if count < 1:
+            raise ValueError(f"cue '{cue}' needs at least 1 variant in bank.json")
+        if limit == 1 and count != 1:
+            raise ValueError(f"cue '{cue}' needs exactly 1 variant in bank.json, found {count}")
+        if limit and limit > 1 and count > limit:
+            raise ValueError(f"cue '{cue}' supports at most {limit} variants in bank.json, found {count}")
+    def bake(filename, samples):
+        to_wav(samples, os.path.join(OUT, filename))
+
+    voices = {"shot": shot, "enemy_shot": enemy_shot, "hit": hit, "kill": kill}
+    for variant, row in enumerate(zip_longest(*(files[cue] for cue in voices))):
+        for synth, filename in zip(voices.values(), row):
+            if filename is not None:
+                bake(filename, synth(variant))
+    for variant, filename in enumerate(files["damage"]):
+        bake(filename, damage(variant))
+    for cue, synth in {"boost": boost, "evolve": evolve, "boss": boss, "launch": launch, "ui": ui}.items():
+        for filename in files[cue]:
+            bake(filename, synth())
+    print(sum(map(len, files.values())), "sfx")

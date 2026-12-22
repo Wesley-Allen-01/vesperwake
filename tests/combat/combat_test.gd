@@ -44,7 +44,7 @@ func _process(_delta: float) -> bool:
 func spawn(wave: int) -> void:
 	game.launch()
 	game.flight.velocity = Vector3.ZERO
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	game.spawn_wave(wave)
 
 func targets() -> void:
@@ -58,13 +58,13 @@ func targets() -> void:
 	check(game.nearest_target() == near, "range outweighs a small angle advantage")
 	near.node.position.x = 40
 	check(game.nearest_target() == far, "alignment outweighs a large range advantage")
-	game.action_pressed("target")
+	game.action_pressed(game.Controls.TARGET)
 	game.hit(far, 50.0, far.node.position)
 	game.step(DT)
 	check(not game.hud_data().locked and game.hud_data().targets[0].selected, "survivor replaces the dead locked target")
 	game.hit(near, 50.0, near.node.position)
 	check(not game.nearest_target() and game.nearest_target(true) == rear, "only all-angle search sees a rear target")
-	game.action_pressed("target")
+	game.action_pressed(game.Controls.TARGET)
 	check(game.hud_data().targets[0].selected and game.hud_data().locked, "lock selects the rear target")
 
 	spawn(1)
@@ -231,7 +231,7 @@ func boss() -> void:
 		game.hit(heart, 1.0 if plate == 0 else 5000.0, heart.node.position)
 		hud = game.hud_data()
 		check(not hud.boss_exposed and is_equal_approx(hud.boss_hp * total, floor_hp) and hud.mode == "boss", "exact or excess damage stops at plate floor %d" % floor_hp)
-	game.action_pressed("target")
+	game.action_pressed(game.Controls.TARGET)
 	check(not game.nearest_target(true) and not game.hud_data().targets[0].selected and not game.hud_data().locked,
 		"collapsing boss cannot be targeted or locked")
 	ticks(275)

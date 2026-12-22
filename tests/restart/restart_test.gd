@@ -40,7 +40,7 @@ func _process(_delta: float) -> bool:
 	return false
 
 func art_ev(ship: Node3D) -> float:
-	return float(ship.get_meta("vesper_art").get("ev", 0.0))
+	return game.models.art_of(ship).ev
 
 # Everything a player can see or feel in the first frame of a run.
 func snapshot() -> Dictionary:
@@ -71,7 +71,7 @@ func dirty() -> void:
 	game.action_pressed("view")
 	step(3.0)
 	game.spawn_wave(1)
-	game.change_phase("combat")
+	game.change_phase(game.ScoreCatalog.Phase.COMBAT)
 	game.action_pressed("target")
 	Input.action_press("fire")
 	step(0.7)
