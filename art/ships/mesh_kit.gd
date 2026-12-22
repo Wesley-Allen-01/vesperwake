@@ -11,12 +11,21 @@ extends RefCounted
 ##   bio shader:  r = glow, g = shell, b = sway weight, a = sway phase
 
 
+## Columns of a hull profile row. CHINE exists only in the player's HULL_KEYS; the enemy and boss rows have
+## the first four columns, so they must not read CHINE.
+enum ProfileColumn { TIME, HALF_WIDTH, TOP_HEIGHT, BOTTOM_DEPTH, CHINE }
+
+
 class Builder:
+	var generator: String
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
+
+	func _init(source: String) -> void:
+		generator = source
 
 	func vtx(p: Vector3, n: Vector3, uv: Vector2, c: Color) -> int:
 		verts.append(p)
@@ -41,7 +50,7 @@ class Builder:
 		tri(a, c, d)
 
 	## Append another builder through a transform (mirroring is safe).
-	func merge(o, xf: Transform3D) -> void:
+	func merge(o: Builder, xf: Transform3D) -> void:
 		var base := verts.size()
 		var nb := xf.basis.inverse().transposed()
 		for k in o.verts.size():
@@ -52,10 +61,13 @@ class Builder:
 		for t in range(0, oi.size(), 3):
 			tri(base + oi[t], base + oi[t + 1], base + oi[t + 2])
 
-	func commit(material: Material = null) -> ArrayMesh:
+	## Malformed parts (no triangles or no material) push_error with the generator's name and return null.
+	## tests/mesh/mesh_test.gd validates every built ship, carrier and rock, and is the guard against a null here.
+	func commit(material: Material) -> ArrayMesh:
+		if idx.is_empty() or material == null:
+			push_error("%s: a mesh requires triangles and a material" % generator)
+			return null
 		var mesh := ArrayMesh.new()
-		if idx.is_empty():
-			return mesh
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = verts
@@ -64,30 +76,37 @@ class Builder:
 		arr[Mesh.ARRAY_COLOR] = cols
 		arr[Mesh.ARRAY_INDEX] = idx
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		if material:
-			mesh.surface_set_material(0, material)
+		mesh.surface_set_material(0, material)
 		return mesh
 
 
 static func row_center(r: PackedVector3Array) -> Vector3:
+	assert(not r.is_empty(), "Cannot center an empty ring")
 	var c := Vector3.ZERO
 	for p in r:
 		c += p
-	return c / maxf(float(r.size()), 1.0)
+	return c / float(r.size())
 
 
 ## Core loft. rows: Array of PackedVector3Array, all the same length.
 ## UV.x = distance along rows (or 0..1 when norm_u), UV.y = arc length around.
-static func grid(b, rows: Array, closed: bool, hint_fn: Callable = Callable(),
+static func grid(b: Builder, rows: Array, hint_fn: Callable = Callable(),
 		color_fn: Callable = Callable(), norm_u := false) -> void:
 	var nr := rows.size()
 	if nr < 2:
+		push_error("%s: a loft requires at least two rows" % b.generator)
 		return
 	var first: PackedVector3Array = rows[0]
 	var m := first.size()
-	var cnt := m + 1 if closed else m
+	if m < 3:
+		push_error("%s: a closed loft requires at least three samples per row" % b.generator)
+		return
+	var cnt := m + 1
 	var centers := PackedVector3Array()
-	for r in rows:
+	for r: PackedVector3Array in rows:
+		if r.size() != m:
+			push_error("%s: all loft rows must have the same length" % b.generator)
+			return
 		centers.append(row_center(r))
 	var uacc := PackedFloat32Array()
 	uacc.resize(nr)
@@ -115,14 +134,8 @@ static func grid(b, rows: Array, closed: bool, hint_fn: Callable = Callable(),
 			var j := k % m
 			if k > 0:
 				sv += r[j].distance_to(r[(k - 1) % m])
-			var jp: int
-			var jn: int
-			if closed:
-				jp = (j - 1 + m) % m
-				jn = (j + 1) % m
-			else:
-				jp = maxi(j - 1, 0)
-				jn = mini(j + 1, m - 1)
+			var jp := (j - 1 + m) % m
+			var jn := (j + 1) % m
 			var p := r[j]
 			var n := (rn[j] - rp[j]).cross(r[jn] - r[jp])
 			var h: Vector3
@@ -147,31 +160,78 @@ static func grid(b, rows: Array, closed: bool, hint_fn: Callable = Callable(),
 			b.quad(a, d, d + 1, a + 1)
 
 
-## Superellipse cross-section in the XY plane. hb is a positive magnitude.
-## chine > 0 sharpens a lateral blade edge along the equator.
+## Find the segment for either a smooth blend or Catmull-Rom interpolation.
+static func profile_segment(keys: Array, t: float) -> int:
+	var k := 0
+	while k < keys.size() - 2 and t > float(keys[k + 1][ProfileColumn.TIME]):
+		k += 1
+	return k
+
+
+static func profile_fraction(a: Array, b: Array, t: float) -> float:
+	var start := float(a[ProfileColumn.TIME])
+	return clampf((t - start) / (float(b[ProfileColumn.TIME]) - start), 0.0, 1.0)
+
+
+static func profile_value(keys: Array, t: float, field: ProfileColumn) -> float:
+	var k := profile_segment(keys, t)
+	var a: Array = keys[k]
+	var b: Array = keys[k + 1]
+	var u := profile_fraction(a, b, t)
+	u = u * u * (3.0 - 2.0 * u) * 0.5 + u * 0.5
+	return lerpf(float(a[field]), float(b[field]), u)
+
+
+## A point on a superellipse in the XY plane. Bottom depth is positive.
+static func superellipse_point(center: Vector3, w: float, ht: float, hb: float,
+		n_top: float, n_bot: float, th: float, chine := 0.0) -> Vector3:
+	var c := cos(th)
+	var s := sin(th)
+	var ne := n_top if s >= 0.0 else n_bot
+	var x := signf(c) * pow(absf(c), 2.0 / ne) * w * (1.0 + chine * pow(1.0 - absf(s), 6.0))
+	var y := signf(s) * pow(absf(s), 2.0 / ne) * (ht if s >= 0.0 else hb)
+	return center + Vector3(x, y, 0.0)
+
+
+## Chine sharpens a lateral blade edge along the equator.
 static func superellipse_ring(center: Vector3, w: float, ht: float, hb: float,
 		n_top: float, n_bot: float, count: int, chine := 0.0) -> PackedVector3Array:
 	var pts := PackedVector3Array()
 	for k in count:
 		var th := -PI * 0.5 + TAU * float(k) / float(count)
-		var c := cos(th)
-		var s := sin(th)
-		var ne := n_top if s >= 0.0 else n_bot
-		var x := signf(c) * pow(absf(c), 2.0 / ne) * w * (1.0 + chine * pow(1.0 - absf(s), 6.0))
-		var y := signf(s) * pow(absf(s), 2.0 / ne) * (ht if s >= 0.0 else hb)
-		pts.append(center + Vector3(x, y, 0.0))
+		pts.append(superellipse_point(center, w, ht, hb, n_top, n_bot, th, chine))
 	return pts
+
+
+class AirfoilSample:
+	var x: float
+	var top: bool
+
+	func _init(angle: float) -> void:
+		x = (1.0 - cos(angle)) * 0.5
+		top = angle < PI
+
+
+static func _airfoil_samples(count: int) -> Array[AirfoilSample]:
+	var samples: Array[AirfoilSample] = []
+	for k in count:
+		samples.append(AirfoilSample.new(TAU * float(k) / float(count)))
+	return samples
 
 
 ## Closed airfoil loop: top surface LE->TE then bottom TE->LE, sharp TE.
 static func airfoil_ring(le: Vector3, chord_dir: Vector3, up: Vector3, chord: float,
 		thick: float, count: int) -> PackedVector3Array:
+	return _sample_airfoil(le, chord_dir, up, chord, thick, _airfoil_samples(count))
+
+
+static func _sample_airfoil(le: Vector3, chord_dir: Vector3, up: Vector3, chord: float,
+		thick: float, samples: Array[AirfoilSample]) -> PackedVector3Array:
 	var pts := PackedVector3Array()
-	for k in count:
-		var a := TAU * float(k) / float(count)
-		var x := (1.0 - cos(a)) * 0.5
+	for sample in samples:
+		var x := sample.x
 		var t := thick * 1.3 * sqrt(x) * pow(1.0 - x, 1.1)
-		var y := t if a < PI else -t * 0.72
+		var y := t if sample.top else -t * 0.72
 		pts.append(le + chord_dir * (x * chord) + up * y)
 	return pts
 
@@ -194,28 +254,75 @@ static func sample_bez3(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: int) 
 
 
 ## Swept blade with a curved (bend) leading edge and a pointed tip.
-## color_fn(s: span 0..1, x: chord 0..1, top: bool) -> Color
-static func blade(b, root: Vector3, tip: Vector3, bend: Vector3, chord_root: float,
+## color_fn(span, chord_fraction, top, profile_chord) -> Color.
+## Paint follows the authored profile through the compressed closure at the tip.
+static func blade(b: Builder, root: Vector3, tip: Vector3, bend: Vector3, chord_root: float,
 		chord_tip: float, thick: float, up: Vector3, chord_dir: Vector3,
-		color_fn: Callable = Callable(), stations := 14, count := 18, chord_curve := 0.8) -> void:
+		color_fn: Callable, stations := 14, count := 18, chord_curve := 0.8) -> void:
+	if stations < 1 or count < 3 or not color_fn.is_valid():
+		push_error("%s: a blade requires stations, a closed airfoil and a color callback" % b.generator)
+		return
 	var rows := []
+	var profile_chords: Array[float] = []
+	var samples := _airfoil_samples(count)
 	var ctrl := (root + tip) * 0.5 + bend
 	for i in stations + 1:
 		var s := float(i) / float(stations)
 		var le := bez2(root, ctrl, tip, s)
 		var ch := lerpf(chord_root, chord_tip, pow(s, chord_curve))
+		profile_chords.append(ch)
 		var th := lerpf(thick, thick * 0.3, s)
 		if i == stations:
 			le += chord_dir * (chord_tip * 0.55)
 			ch = 0.002
 			th = 0.0004
-		rows.append(airfoil_ring(le, chord_dir, up, ch, th, count))
-	var cf := Callable()
-	if color_fn.is_valid():
-		cf = func(i: int, j: int, _p: Vector3) -> Color:
-			var a := TAU * float(j) / float(count)
-			return color_fn.call(float(i) / float(stations), (1.0 - cos(a)) * 0.5, a < PI)
-	grid(b, rows, true, Callable(), cf)
+		rows.append(_sample_airfoil(le, chord_dir, up, ch, th, samples))
+	var cf := func(i: int, j: int, _p: Vector3) -> Color:
+		var sample := samples[j]
+		return color_fn.call(float(i) / float(stations), sample.x, sample.top, profile_chords[i])
+	grid(b, rows, Callable(), cf)
+
+
+class FrondProfile:
+	var bend_side: float
+	var bend_up: float
+	var stations: int
+	var samples: int
+	var branches: Array[float]
+	var branch_angle: float
+	var branch_scale: float
+
+	func _init(side_weight: float, up_weight: float, station_count: int, sample_count: int,
+			branch_points: Array[float], angle: float, scale: float) -> void:
+		bend_side = side_weight
+		bend_up = up_weight
+		stations = station_count
+		samples = sample_count
+		branches = branch_points
+		branch_angle = angle
+		branch_scale = scale
+
+
+static func frond(b: Builder, start: Vector3, dir: Vector3, n: Vector3, length: float,
+		chord: float, depth: int, profile: FrondProfile) -> void:
+	var d := dir.normalized()
+	var nn := (n - d * n.dot(d)).normalized()
+	var cd := nn.cross(d).normalized()
+	var cf := func(_span: float, x: float, _top: bool, _chord: float) -> Color:
+		return Color(1.0 if (x < 0.12 or x > 0.8) else 0.0, 0, 0, 0)
+	var bend := cd * (length * profile.bend_side)
+	if profile.bend_up != 0.0:
+		bend += nn * (length * profile.bend_up)
+	blade(b, start, start + d * length, bend, chord, chord * 0.1, chord * 0.16,
+			nn, cd, cf, profile.stations, profile.samples)
+	if depth <= 0:
+		return
+	var side := 1.0
+	for fraction in profile.branches:
+		var cdir := d.rotated(nn, side * profile.branch_angle)
+		frond(b, start + d * (length * fraction), cdir, nn,
+				length * profile.branch_scale * (1.0 - fraction * 0.3), chord * 0.6, depth - 1, profile)
+		side = -side
 
 
 ## Surface of revolution around local +Z. profile: Vector2(radius, z).
@@ -238,15 +345,16 @@ static func lathe(b, profile: PackedVector2Array, sides: int, xf: Transform3D,
 		var a := TAU * float(j) / float(sides)
 		var h: Vector2 = hints[i]
 		return basis * Vector3(cos(a) * h.x, sin(a) * h.x, h.y)
-	grid(b, rows, true, hint_fn, color_fn, norm_u)
+	grid(b, rows, hint_fn, color_fn, norm_u)
 
 
 ## Tube along a polyline with per-point radii. flatten < 1 makes a blade-like rib.
-static func tube(b, pts: PackedVector3Array, radii: PackedFloat32Array, sides: int,
-		color_fn: Callable = Callable(), flatten := 1.0, norm_u := false,
+static func tube(b: Builder, pts: PackedVector3Array, radii: PackedFloat32Array, sides: int,
+		color_fn: Callable, flatten := 1.0, norm_u := false,
 		ref_up := Vector3.UP) -> void:
 	var n := pts.size()
-	if n < 2:
+	if n < 2 or radii.size() != n or sides < 3 or not color_fn.is_valid():
+		push_error("%s: a tube requires a radius per point, at least two points, three sides and a color callback" % b.generator)
 		return
 	var rows := []
 	var t0 := (pts[1] - pts[0]).normalized()
@@ -261,7 +369,7 @@ static func tube(b, pts: PackedVector3Array, radii: PackedFloat32Array, sides: i
 			var a := TAU * float(k) / float(sides)
 			ring.append(pts[i] + (nrm * (cos(a) * flatten) + bin * sin(a)) * radii[i])
 		rows.append(ring)
-	grid(b, rows, true, Callable(), color_fn, norm_u)
+	grid(b, rows, Callable(), color_fn, norm_u)
 
 
 ## Flat disc in local XY facing +Z, polar UVs (0.5, 0.5 = centre).

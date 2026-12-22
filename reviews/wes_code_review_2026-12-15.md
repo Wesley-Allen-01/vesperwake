@@ -99,10 +99,10 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-039 | Carrier collision proxies duplicate render geometry | medium | Confirmed | SS | art/world.gd:74 | open | #21 |
 | WCR-040 | Evolved attachments are enumerated separately by builder and binder, and missing pivots are skipped | medium | Confirmed | SS, SO | art/ships/player_ship.gd:264 | fixed (PR #35) | #15 |
 | WCR-041 | Cockpit screen roles are positional IDs shared with a shader fallback | medium | Confirmed | SS, SE | art/ships/cockpit.gd:101 | fixed (PR #35) | #15 |
-| WCR-042 | Mesh placement and shading repeat geometry algorithms | medium | Confirmed | SS | art/ships/enemy_ship.gd:30 | open | #17 |
+| WCR-042 | Mesh placement and shading repeat geometry algorithms | medium | Confirmed | SS | art/ships/enemy_ship.gd:30 | fixed (PR #38) | #17 |
 | WCR-043 | Generated audio inventory and tempo are defined separately in generators and runtime | medium | Confirmed | SS | sound/score.gd:9 | open | #16 |
-| WCR-044 | Music progression splits chord and bass roots into parallel tables | medium | Confirmed | SS | sound/tools/music.py:9 | open | #17 |
-| WCR-045 | Sky bake and shader independently encode the projection and sun | medium | Confirmed | SS | art/cosmos/heavens.gdshader:3 | open | #17 |
+| WCR-044 | Music progression splits chord and bass roots into parallel tables | medium | Confirmed | SS | sound/tools/music.py:9 | fixed (PR #38) | #17 |
+| WCR-045 | Sky bake and shader independently encode the projection and sun | medium | Confirmed | SS | art/cosmos/heavens.gdshader:3 | fixed (PR #38) | #17 |
 | WCR-046 | Export scripts and presets duplicate paths and version choices | medium | Confirmed | SS | scripts/export-mac.sh:5 | open | #21 |
 | WCR-047 | Required game scripts are wired as optional components | medium | Confirmed | SO | main.gd:36 | open | #21 |
 | WCR-048 | The audio bank can report ready with required assets missing | medium | Confirmed | SO | sound/score.gd:211 | fixed (PR #27) | #7 |
@@ -122,12 +122,12 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-062 | HUD projection and layout have no geometric or visual assertions | medium | Confirmed | CT | ui/hud.gd:974 | open | #18 |
 | WCR-063 | Camera and accessibility settings lack observable tests | medium | Confirmed | CT | main.gd:1237 | open | #21 |
 | WCR-064 | Audio diagnostics depend on score internals and skip live mixing rules | medium | Confirmed | CT | tests/audio/fixture/main.gd:76 | open | #16 |
-| WCR-065 | Shared mesh generation has no topology tests | medium | Confirmed | CT | art/ships/mesh_kit.gd:21 | open | #17 |
+| WCR-065 | Shared mesh generation has no topology tests | medium | Confirmed | CT | art/ships/mesh_kit.gd:21 | fixed (PR #38) | #17 |
 | WCR-066 | Ship animation and per-instance material contracts are untested | medium | Confirmed | CT | art/models.gd:58 | fixed (PR #35) | #15 |
 | WCR-067 | Native export safety paths lack a regression fixture | medium | Confirmed | CT | scripts/export-mac.sh:15 | open | #21 |
 | WCR-068 | Focused regression tests have no documented run command | medium | Confirmed | CT | README.md:85 | fixed (PR #26) | #12 |
 | WCR-069 | HUD-internal positional tuples and string-keyed fade and meter state | low | Likely | IT, SE | ui/hud.gd:68 | open | #18 |
-| WCR-070 | Procedural-art keyframe tables are indexed by magic column numbers | low | Likely | IT | art/ships/enemy_ship.gd:15 | open | #17 |
+| WCR-070 | Procedural-art keyframe tables are indexed by magic column numbers | low | Likely | IT | art/ships/enemy_ship.gd:15 | fixed (PR #38) | #17 |
 | WCR-071 | HUD derives evolved, drift and camera edges from boolean snapshots | low | Confirmed | IE | ui/hud.gd:166 | fixed (PR #24) | #11 |
 | WCR-072 | Smoke test rebuilds "core exposed" edges by polling flags | low | Likely | IE | gameplay/smoke.gd:249 | fixed (PR #26) | #12 |
 | WCR-073 | Cockpit view is three variables kept in sync by hand | low | Confirmed | IS | main.gd:419 | open | #21 |
@@ -143,37 +143,37 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 | WCR-083 | Unmatched smoke styles release all controls | low | Confirmed | SE | gameplay/smoke.gd:317 | fixed (PR #26) | #12 |
 | WCR-084 | Smoke checkpoint names are repeated across guards and timing overrides | low | Confirmed | SE | gameplay/smoke.gd:187 | fixed (PR #26) | #12 |
 | WCR-085 | Burst mesh selection treats unknown kinds as spheres | low | Confirmed | SE | gameplay/effects.gd:12 | open | #21 |
-| WCR-086 | The stinger generator maps every non-victory value to defeat | low | Confirmed | SE | sound/tools/music.py:315 | open | #17 |
-| WCR-087 | Choir vowel selection repeats closed preset names | low | Confirmed | SE | sound/tools/music.py:278 | open | #17 |
+| WCR-086 | The stinger generator maps every non-victory value to defeat | low | Confirmed | SE | sound/tools/music.py:315 | fixed (PR #38) | #17 |
+| WCR-087 | Choir vowel selection repeats closed preset names | low | Confirmed | SE | sound/tools/music.py:278 | fixed (PR #38) | #17 |
 | WCR-088 | HUD keycap text doubles as a drawing command | low | Confirmed | SE | ui/hud.gd:431 | open | #18 |
 | WCR-089 | Combat orientation repeats the pole fallback in five places | low | Confirmed | SS | main.gd:813 | open | #21 |
 | WCR-090 | Initialization and updates repeat the same flight baseline values | low | Confirmed | SS | main.gd:144 | open | #2 |
 | WCR-091 | Effect envelopes repeat their own dimensions and lifetimes | low | Confirmed | SS | gameplay/effects.gd:53 | open | #21 |
 | WCR-092 | HUD layout measures with values separate from the drawing | low | Confirmed | SS | ui/hud.gd:568 | open | #18 |
 | WCR-093 | HUD defaults spell the mission identity and shield-down threshold separately | low | Confirmed | SS | ui/hud.gd:667 | open | #18 |
-| WCR-094 | Procedural sampling counts are repeated in dependent formulas | low | Confirmed | SS | art/ships/boss_ship.gd:149 | open | #17 |
-| WCR-095 | Offline sky dimensions are repeated in lattice and moon math | low | Confirmed | SS | art/cosmos/source/vault.cpp:31 | open | #17 |
-| WCR-096 | Carrier texture channels and asset names are matched by hand | low | Confirmed | SS | art/cosmos/source/panelling.py:15 | open | #17 |
-| WCR-097 | App icon boundaries and output scale have separate sources | low | Confirmed | SS | art/brand/build_icon.py:14 | open | #17 |
+| WCR-094 | Procedural sampling counts are repeated in dependent formulas | low | Confirmed | SS | art/ships/boss_ship.gd:149 | fixed (PR #38) | #17 |
+| WCR-095 | Offline sky dimensions are repeated in lattice and moon math | low | Confirmed | SS | art/cosmos/source/vault.cpp:31 | fixed (PR #38) | #17 |
+| WCR-096 | Carrier texture channels and asset names are matched by hand | low | Confirmed | SS | art/cosmos/source/panelling.py:15 | fixed (PR #38) | #17 |
+| WCR-097 | App icon boundaries and output scale have separate sources | low | Confirmed | SS | art/brand/build_icon.py:14 | fixed (PR #38) | #17 |
 | WCR-098 | The HUD's required drawing control is guarded twice | low | Confirmed | SO | ui/hud.gd:190 | open | #18 |
 | WCR-099 | Menu rendering parses two row formats the game never sends | low | Confirmed | SO | ui/hud.gd:585 | open | #18 |
 | WCR-100 | The template cache treats owned nodes as possibly freed | low | Confirmed | SO | art/models.gd:73 | fixed (PR #35) | #15 |
 | WCR-101 | Boss reveal and enemy damage flash read metadata that nothing writes | low | Confirmed | SO | art/models.gd:11 | fixed (PR #35) | #15 |
-| WCR-102 | Mesh builders accept incomplete geometry as a silent no-op | low | Confirmed | SO | art/ships/mesh_kit.gd:55 | open | #17 |
-| WCR-103 | Ship mesh helpers expose topology and callback options with no callers | low | Confirmed | SO | art/ships/mesh_kit.gd:81 | open | #17 |
+| WCR-102 | Mesh builders accept incomplete geometry as a silent no-op | low | Confirmed | SO | art/ships/mesh_kit.gd:55 | fixed (PR #38) | #17 |
+| WCR-103 | Ship mesh helpers expose topology and callback options with no callers | low | Confirmed | SO | art/ships/mesh_kit.gd:81 | fixed (PR #38) | #17 |
 | WCR-104 | Impossible survey states silently skip beacon work | low | Confirmed | SO | main.gd:219 | open | #20 |
 | WCR-105 | Input treats menu rows as possibly absent in valid menu modes | low | Confirmed | SO | main.gd:394 | open | #19 |
 | WCR-106 | Boss death cleanup guards a telegraph line that must exist | low | Confirmed | SO | main.gd:1099 | open | #13 |
 | WCR-107 | Audio setup probes for types fixed by the project | low | Confirmed | SO | sound/score.gd:172 | fixed (PR #27) | #7 |
-| WCR-108 | Offline filter sweep silently falls back to a static filter | low | Confirmed | SO | sound/tools/dsp.py:36 | open | #17 |
-| WCR-109 | Pad voicing contains a permanently disabled alternate (`if False`) | low | Confirmed | SO | sound/tools/music.py:102 | open | #17 |
-| WCR-110 | Brass phrases have an unused beat argument and a dead interval | low | Confirmed | SO | sound/tools/music.py:241 | open | #17 |
-| WCR-111 | The stinger generator computes a disabled, unused fade | low | Confirmed | SO | sound/tools/music.py:341 | open | #17 |
-| WCR-112 | Player-shot modulation keeps an unreachable phase formula | low | Confirmed | SO | sound/tools/sfx.py:22 | open | #17 |
-| WCR-113 | Evolution impact keeps a discarded alternate waveform | low | Confirmed | SO | sound/tools/sfx.py:81 | open | #17 |
+| WCR-108 | Offline filter sweep silently falls back to a static filter | low | Confirmed | SO | sound/tools/dsp.py:36 | fixed (PR #38) | #17 |
+| WCR-109 | Pad voicing contains a permanently disabled alternate (`if False`) | low | Confirmed | SO | sound/tools/music.py:102 | fixed (PR #38) | #17 |
+| WCR-110 | Brass phrases have an unused beat argument and a dead interval | low | Confirmed | SO | sound/tools/music.py:241 | fixed (PR #38) | #17 |
+| WCR-111 | The stinger generator computes a disabled, unused fade | low | Confirmed | SO | sound/tools/music.py:341 | fixed (PR #38) | #17 |
+| WCR-112 | Player-shot modulation keeps an unreachable phase formula | low | Confirmed | SO | sound/tools/sfx.py:22 | fixed (PR #38) | #17 |
+| WCR-113 | Evolution impact keeps a discarded alternate waveform | low | Confirmed | SO | sound/tools/sfx.py:81 | fixed (PR #38) | #17 |
 | WCR-114 | Effect lifetime and cleanup lack direct tests | low | Confirmed | CT | gameplay/effects.gd:66 | open | #21 |
-| WCR-115 | Offline art generation and shader sampling share untested formats | low | Confirmed | CT | art/cosmos/source/bake.py:9 | open | #17 |
-| WCR-116 | Offline DSP changes bypass both verification paths | low | Confirmed | CT | sound/tools/dsp.py:7 | open | #17 |
+| WCR-115 | Offline art generation and shader sampling share untested formats | low | Confirmed | CT | art/cosmos/source/bake.py:9 | fixed (PR #38) | #17 |
+| WCR-116 | Offline DSP changes bypass both verification paths | low | Confirmed | CT | sound/tools/dsp.py:7 | fixed (PR #38) | #17 |
 
 ## Findings
 
@@ -890,7 +890,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-042: Mesh placement and shading repeat geometry algorithms
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: medium
 - Confidence: Confirmed
@@ -925,7 +925,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-044: Music progression splits chord and bass roots into parallel tables
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: medium
 - Confidence: Confirmed
@@ -941,7 +941,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-045: Sky bake and shader independently encode the projection and sun
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: medium
 - Confidence: Confirmed
@@ -1270,7 +1270,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-065: Shared mesh generation has no topology tests
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: medium
 - Confidence: Confirmed
@@ -1350,7 +1350,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-070: Procedural-art keyframe tables are indexed by magic column numbers
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Likely
@@ -1611,7 +1611,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-086: The stinger generator maps every non-victory value to defeat
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1627,7 +1627,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-087: Choir vowel selection repeats closed preset names
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1739,7 +1739,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-094: Procedural sampling counts are repeated in dependent formulas
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1755,7 +1755,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-095: Offline sky dimensions are repeated in lattice and moon math
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1771,7 +1771,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-096: Carrier texture channels and asset names are matched by hand
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1787,7 +1787,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-097: App icon boundaries and output scale have separate sources
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1867,7 +1867,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-102: Mesh builders accept incomplete geometry as a silent no-op
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1883,7 +1883,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-103: Ship mesh helpers expose topology and callback options with no callers
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1963,7 +1963,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-108: Offline filter sweep silently falls back to a static filter
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1979,7 +1979,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-109: Pad voicing contains a permanently disabled alternate (`if False`)
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -1995,7 +1995,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-110: Brass phrases have an unused beat argument and a dead interval
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -2011,7 +2011,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-111: The stinger generator computes a disabled, unused fade
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -2027,7 +2027,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-112: Player-shot modulation keeps an unreachable phase formula
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -2043,7 +2043,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-113: Evolution impact keeps a discarded alternate waveform
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -2075,7 +2075,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-115: Offline art generation and shader sampling share untested formats
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
@@ -2091,7 +2091,7 @@ The dominant pattern is untyped records. Enemies, the HUD frame, ship art, bolts
 
 ### WCR-116: Offline DSP changes bypass both verification paths
 
-- Status: open
+- Status: fixed (PR #38)
 - Issue: #17
 - Severity: low
 - Confidence: Confirmed
